@@ -1,0 +1,20 @@
+using "./../shipping_types.cod" { Quote, BookingOutcome };
+using symbol "std:io" @print;
+using "./../freight.cod" { QuoteUnavailable, price_shipment, book_at, stocked, preapproved,
+    var @tariff, var @stock, var @approval };
+
+export data QuoteRequest { shipment_id:UInt64 }
+export data BookingLimit { ceiling:UInt64 }
+export data StockCheck { article:UInt64 }
+export data Preapproval { account:UInt64 }
+
+proc const QuoteRequest.(())() -> Quote throwing QuoteUnavailable from (@tariff, @print) {
+    return price_shipment(self.shipment_id)
+}
+
+proc const BookingLimit.(())(price:Quote) -> BookingOutcome from (@print) {
+    return book_at(self.ceiling, price)
+}
+
+proc const StockCheck.(())() -> bool from (@stock, @print) { return stocked(self.article) }
+proc const Preapproval.(())() -> bool from (@approval, @print) { return preapproved(self.account) }
