@@ -1,0 +1,27 @@
+using symbol "std:io" @print;
+using "./demo.cod" { demonstrate, prepare_under_budget, identity_under_budget, quote_alternatives };
+using "./freight.cod" QuoteUnavailable;
+
+try {
+    demonstrate(32:UInt64);
+    demonstrate(64:UInt64)
+} catch (unexpected:const QuoteUnavailable) { behave @print(999:UInt64); };
+
+behave @print(prepare_under_budget(32:UInt64, 56:UInt64));
+behave @print(prepare_under_budget(32:UInt64, 64:UInt64));
+behave @print(prepare_under_budget(64:UInt64, 64:UInt64));
+behave @print(prepare_under_budget(64:UInt64, 80:UInt64));
+
+identity_under_budget(32:UInt64, 32:UInt64);
+identity_under_budget(32:UInt64, 40:UInt64);
+identity_under_budget(64:UInt64, 32:UInt64);
+identity_under_budget(64:UInt64, 40:UInt64);
+
+try {
+    behave @print(quote_alternatives(32:UInt64, 0:UInt64));
+    behave @print(quote_alternatives(32:UInt64, 1:UInt64));
+    behave @print(quote_alternatives(32:UInt64, 2:UInt64));
+    behave @print(quote_alternatives(64:UInt64, 0:UInt64));
+    behave @print(quote_alternatives(64:UInt64, 1:UInt64));
+    behave @print(quote_alternatives(64:UInt64, 2:UInt64))
+} catch (unexpected:const QuoteUnavailable) { behave @print(999:UInt64); };

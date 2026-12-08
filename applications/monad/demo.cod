@@ -1,0 +1,179 @@
+using symbol "std:io" @print;
+using "std:exceptions" RegionCapacityExceededError;
+using "./shipping_types.cod" { Quote, BookingOutcome, ReportId, FilingBatch };
+using "./freight.cod" { QuoteUnavailable, price_shipment, book_at, stocked, preapproved,
+    var @tariff, var @stock, var @approval };
+using "./audit.cod" { record_booking, filing_batch, shelf_for_batch, shelf_for_report, consult_supervisor,
+    var @report_base, var @on_duty };
+
+# Concrete receivers used in this shipment world.
+data QuoteRequest { shipment_id:UInt64 }
+data BookingLimit { ceiling:UInt64 }
+data ReportRequest { order_id:UInt64 }
+data StockCheck { article:UInt64 }
+data Preapproval { account:UInt64 }
+data Supervisor { team:UInt64 }
+
+data BookShipment { ref request:QuoteRequest, ref limit:BookingLimit }
+data EitherApproval { ref account:Preapproval, ref supervisor:Supervisor }
+data Together[L,R] { ref first:L, ref second:R }
+data BatchOfReport { ref source:ReportRequest }
+data BatchOfShipment { ref source:Together[BookShipment,ReportRequest] }
+data ShelfOfBatch[S] { ref source:S }
+data ShelfOfReport { ref source:ReportRequest }
+data IdentityReport { ref source:ReportRequest }
+
+region Orders { ref pending:QuoteRequest }
+region ReportBook { ref current:ReportRequest }
+
+func identity_report(id:ReportId) -> ReportId { return id }
+
+export proc identity_under_budget(width:UInt64, maximum:UInt64) -> void {
+    own region ledger:ReportBook <- make region(width -> ptr_bits, maximum -> max_backing_size) {
+        current = make ReportRequest { order_id <- 7:UInt64 }
+    };
+    effect @report_base <- 100000:UInt64;
+    val original <- record_booking(ledger.current.order_id, 1080:BookingOutcome);
+    behave @print(original:UInt64);
+    try {
+        ref mapped = make IdentityReport in ledger { source = ledger.current };
+        val repeated <- record_booking(mapped.source.order_id, 1080:BookingOutcome);
+        behave @print(identity_report(repeated):UInt64);
+    } catch (full:const RegionCapacityExceededError) {
+        behave @print(61:UInt64);
+    }
+}
+
+export proc prepare_under_budget(width:UInt64, maximum:UInt64) -> UInt64 {
+    own region orders:Orders <- make region(width -> ptr_bits, maximum -> max_backing_size) {
+        pending = make QuoteRequest { shipment_id <- 2:UInt64 }
+    };
+    ref limit = make BookingLimit in orders { ceiling <- 100:UInt64 };
+    ref booking = make BookShipment in orders { request = orders.pending; limit = limit };
+    ref report = make ReportRequest in orders { order_id <- 7:UInt64 };
+    try {
+        ref completed = make Together[BookShipment,ReportRequest] in orders { first = booking; second = report };
+        return completed.second.order_id
+    } catch (failure:const RegionCapacityExceededError) {
+        return booking.request.shipment_id + booking.limit.ceiling
+    }
+}
+
+proc dispatch(shipment_id:UInt64, ceiling:UInt64, order_id:UInt64,
+              price_today:UInt64, destination:UInt64) -> ReportId throws QuoteUnavailable {
+    effect @tariff <- price_today;
+    effect @report_base <- destination;
+    val amount <- price_shipment(shipment_id);
+    val outcome <- book_at(ceiling, amount);
+    return record_booking(order_id, outcome)
+}
+
+proc eligible(article:UInt64, customer:UInt64, team:UInt64,
+              inventory:UInt64, approved:UInt64, available:UInt64) -> bool {
+    effect @stock <- inventory;
+    effect @approval <- approved;
+    effect @on_duty <- available;
+    return stocked(article) && (preapproved(customer) || consult_supervisor(team))
+}
+
+proc prepared(marker:UInt64, value:UInt64) -> UInt64 {
+    behave @print(marker);
+    return value
+}
+
+proc file_order(order_id:UInt64, outcome:BookingOutcome, destination:UInt64) -> FilingBatch {
+    effect @report_base <- destination;
+    val id <- record_booking(order_id, outcome);
+    return filing_batch(id)
+}
+
+proc file_booking(request:const ReportRequest in O, outcome:BookingOutcome, destination:UInt64)
+    -> FilingBatch where {const owner O} {
+    return file_order(request.order_id, outcome, destination)
+}
+
+# The policy chooses how often to enter the caller's remaining filing work.
+proc compare_filings(here file(outcome:UInt64, destination:UInt64) -> UInt64,
+                     price:Quote, shots:UInt64) -> UInt64 {
+    if (shots == 0:UInt64) { return 0:UInt64 }
+    val first <- file(1000:UInt64 + price:UInt64, 200000:UInt64);
+    behave @print(first);
+    if (shots == 1:UInt64) { return first }
+    val second <- file(2000:UInt64 + price:UInt64, 100000:UInt64);
+    behave @print(second);
+    if (first > second) { return first }
+    return second
+}
+
+proc review_filings(here file(outcome:UInt64, destination:UInt64) -> UInt64,
+                    price:Quote, shots:UInt64) -> UInt64 {
+    return compare_filings(file, price, shots)
+}
+
+export proc quote_alternatives(width:UInt64, shots:UInt64) -> UInt64 throws QuoteUnavailable {
+    own region ledger:ReportBook <- make region(width -> ptr_bits) {
+        current = make ReportRequest { order_id <- 7:UInt64 }
+    };
+    effect @tariff <- 78:UInt64;
+    val price <- price_shipment(2:UInt64);
+    ref suffix = make BatchOfReport in ledger { source = ledger.current };
+    ref replacement = make ReportRequest in ledger { order_id <- 9:UInt64 };
+    (ledger.current = replacement):void;
+    val selected_order <- suffix.source.order_id;
+    return review_filings(price, shots) (outcome, destination) => {
+        continue file_order(selected_order, outcome:BookingOutcome, destination):UInt64
+    }
+}
+
+export proc demonstrate(width:UInt64) -> void throws QuoteUnavailable {
+    own region orders:Orders <- make region(width -> ptr_bits) {
+        pending = make QuoteRequest { shipment_id <- prepared(11:UInt64, 2:UInt64) }
+    };
+    ref limit = make BookingLimit in orders { ceiling <- prepared(12:UInt64, 100:UInt64) };
+    ref booking = make BookShipment in orders { request = orders.pending; limit = limit };
+    ref report = make ReportRequest in orders { order_id <- prepared(13:UInt64, 7:UInt64) };
+    ref workflow = make Together[BookShipment,ReportRequest] in orders { first = booking; second = report };
+    ref batch_job = make BatchOfShipment in orders { source = workflow };
+
+    ref replacement = make QuoteRequest in orders { shipment_id <- 9:UInt64 };
+    (orders.pending = replacement):void;
+    behave @print(orders.pending.shipment_id);
+    behave @print(dispatch(workflow.first.request.shipment_id, workflow.first.limit.ceiling, workflow.second.order_id, 78:UInt64, 100000:UInt64):UInt64);
+    behave @print(dispatch(workflow.first.request.shipment_id, workflow.first.limit.ceiling, workflow.second.order_id, 128:UInt64, 200000:UInt64):UInt64);
+    try { behave @print(dispatch(workflow.first.request.shipment_id, workflow.first.limit.ceiling, workflow.second.order_id, 0:UInt64, 300000:UInt64):UInt64); }
+    catch (failure:const QuoteUnavailable) { behave @print(90:UInt64 + failure.shipment_id); };
+    (limit.ceiling <- 70:UInt64):void;
+    behave @print(dispatch(workflow.first.request.shipment_id, workflow.first.limit.ceiling, workflow.second.order_id, 78:UInt64, 100000:UInt64):UInt64);
+
+    val id <- dispatch(batch_job.source.first.request.shipment_id, batch_job.source.first.limit.ceiling,
+                       batch_job.source.second.order_id, 78:UInt64, 100000:UInt64);
+    behave @print(filing_batch(id):UInt64);
+    try {
+        val unavailable <- dispatch(batch_job.source.first.request.shipment_id, batch_job.source.first.limit.ceiling,
+                                    batch_job.source.second.order_id, 0:UInt64, 100000:UInt64);
+        behave @print(filing_batch(unavailable):UInt64);
+    } catch (failure:const QuoteUnavailable) { behave @print(90:UInt64 + failure.shipment_id); };
+
+    ref filed = make BatchOfReport in orders { source = report };
+    behave @print(file_booking(filed.source, 1080:BookingOutcome, 100000:UInt64):UInt64);
+    behave @print(file_booking(filed.source, 2130:BookingOutcome, 100000:UInt64):UInt64);
+    behave @print(file_booking(filed.source, 2130:BookingOutcome, 200000:UInt64):UInt64);
+
+    # Compare two successive maps with one map of the composed function.
+    ref two_maps = make ShelfOfBatch[BatchOfReport] in orders { source = filed };
+    ref one_map = make ShelfOfReport in orders { source = report };
+    effect @report_base <- 100000:UInt64;
+    val first_id <- record_booking(two_maps.source.source.order_id, 1080:BookingOutcome);
+    behave @print(shelf_for_batch(filing_batch(first_id)):UInt64);
+    val second_id <- record_booking(one_map.source.order_id, 1080:BookingOutcome);
+    behave @print(shelf_for_report(second_id):UInt64);
+
+    ref item = make StockCheck in orders { article <- prepared(41:UInt64, 1:UInt64) };
+    ref account = make Preapproval in orders { account <- prepared(42:UInt64, 2:UInt64) };
+    ref supervisor = make Supervisor in orders { team <- prepared(43:UInt64, 3:UInt64) };
+    ref choice = make EitherApproval in orders { account = account; supervisor = supervisor };
+    ref rule = make Together[StockCheck,EitherApproval] in orders { first = item; second = choice };
+    if (!eligible(rule.first.article, rule.second.account.account, rule.second.supervisor.team, 0:UInt64, 1:UInt64, 1:UInt64)) { behave @print(0:UInt64); };
+    if (eligible(rule.first.article, rule.second.account.account, rule.second.supervisor.team, 1:UInt64, 1:UInt64, 1:UInt64)) { behave @print(1:UInt64); };
+    if (eligible(rule.first.article, rule.second.account.account, rule.second.supervisor.team, 1:UInt64, 0:UInt64, 1:UInt64)) { behave @print(1:UInt64); }
+}
