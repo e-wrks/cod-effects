@@ -6,7 +6,7 @@
 
 ## Abstract
 
-When can a scoped callback and a region-owned callable plan implement the same interface? CoD ties a `here` body to its supplying activation and a reusable plan to its receiver’s owner. Neither lifetime determines when a policy is selected. A composition can snapshot a value, keep a particular live receiver, or consult a provider on each invocation. We derive the observable differences among these choices and give a trace-preservation argument for a finite serial traversal. Equivalence requires agreement on binding time, feedback, control destinations and cleanup. For repeated use after construction, each invocation must supply fresh execution state and any callbacks whose lifetime is bounded by that invocation.
+When can a scoped callback and a region-owned callable plan implement the same interface? CoD ties a `here` body to its supplying activation and a reusable plan to its receiver’s owner. Neither lifetime determines when a policy is selected. A composition can snapshot a value, keep a particular live receiver, or consult a provider on each invocation. A compiler-supplied forwarding receiver lets an opted-in named operation participate in an owned plan while preserving these binding choices. We derive the observable differences among these choices and give a trace-preservation argument for a finite serial traversal. Equivalence requires agreement on binding time, feedback, control destinations and cleanup. For repeated use after construction, each invocation must supply fresh execution state and any callbacks whose lifetime is bounded by that invocation.
 
 ## The question a caller needs answered
 
@@ -18,7 +18,7 @@ If a fare cap changes between preparing a search and asking it for seats, which 
 | What must remain available? | A connection inside its supplying activation, or a rooted data graph in a named owner. | The second caller may arrive after the builder has returned or the graph has been reopened. |
 | Who supplies execution and control? | Each invocation supplies an input, run state, a terminal and its valid control destinations. | Two drives can share a rule while stopping independently and releasing their own cursors. |
 
-In CoD a region-owned plan can be an ordinary nominal ADT with a call-operator method `(())`. Use `proc` when that method performs procedural work such as consulting a dynamic service. Its receiver type tracks its owner, for example `const FareRule in G`. A bound `func … in O` functor *value* has separate storage rules. The durable representation considered here contains domain data with a typed root. One region may contain a whole plan. The current module world supplies method meanings when the graph is used. [Callable kinds](https://github.com/e-wrks/cod-lang/blob/main/design/CallableStorageAndHereAccess.md#callable-value-kinds) · [Regional overload example](https://github.com/e-wrks/cod-lang/blob/main/design/ProducersAndTransformers.md#a-regional-functor-returned-by-an-overload) · [Owner-bearing types](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalOwnership.md#owner-bearing-types-are-intrinsic)
+In CoD a region-owned plan can be an ordinary nominal ADT with a call-operator method `(())`. Use `proc` when that method performs procedural work such as consulting a dynamic service. Its receiver type tracks its owner, for example `const FareRule in G`. A bound `func … in O` functor *value* has separate storage rules. The durable representation considered here contains domain data with a typed root. One region may contain a whole plan. A reader reopening the graph must provide a compatible interpretation for its stored types and selected operations. [Callable kinds](https://github.com/e-wrks/cod-lang/blob/main/design/CallableStorageAndHereAccess.md#callable-value-kinds) · [Regional overload example](https://github.com/e-wrks/cod-lang/blob/main/design/ProducersAndTransformers.md#a-regional-functor-returned-by-an-overload) · [Owner-bearing types](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalOwnership.md#owner-bearing-types-are-intrinsic)
 
 ## One mutation, three answers
 
@@ -54,6 +54,28 @@ Let a builder return, then ask another caller to drive the same plan twice. A le
 
 Reentry supplies a second test. Give a rule a two-offer limit. Drive it again from inside its first terminal, with fresh input and an independent terminal. Each drive should have two offers available. A shared mutable “remaining” field lets one drive deplete the other. A stored configured limit and an invocation-local counter implement the stated contract. A customer-wide quota has a different, legitimate contract and needs an explicitly shared owner and a defined update order. The paper's drive claim also leaves preparation effects, allocation failures, cleanup failures and publishing costs to separate observations.
 
+### Adapting a named operation to the plan’s lifetime
+
+A shipment desk needs a shelf calculation after the procedure that builds its filing plan has returned. The calculation takes a report number as its only input. Its author can opt the named family into automatic wrapping by marking any one method with `own`. The example adapts the archive’s existing calculation to that design. [Archive functions](../applications/monad/audit.cod) · [Forwarding receiver contract](https://github.com/e-wrks/cod-lang/blob/a512ba21c1067f24466d4c99dd6a68509223bc4e/design/CallableStorageAndHereAccess.md#forwarding-receivers-for-named-callables)
+
+```cod
+export own func shelf_for_report(id:ReportId) -> ArchiveShelf {
+    return shelf_for_batch(filing_batch(id))
+}
+
+proc shelf_on_issue(report:const ReportRequest in O)
+    -> action[BookingOutcome -> ArchiveShelf] from (@report_base, @print) in O
+    where {owner O} {
+    return shelf_for_report <$> report
+}
+```
+
+Here `report` identifies the desk and the caller supplies allocation authority. The compiler supplies a receiver whose call method forwards to `shelf_for_report`. The library’s `<$>` constructs the mapped action in the same desk and retains both receivers. Either reservation can fail before any filing. After the builder returns, a caller supplies a booking outcome. If filing produces report 171080, the mapper takes batch 171 to shelf 17. The selected operation survives through the desk’s receiver, without saving a lexical function holder. [Mapping a report action](https://github.com/e-wrks/cod-lang/blob/a512ba21c1067f24466d4c99dd6a68509223bc4e/design/CallableViewsAndCaptures.md#mapping-a-report-action)
+
+Selection can survive while an answer varies. If the audit module marks `consult_supervisor` with `own proc`, then `action check in desk = consult_supervisor` prepares its receiver. Call `check(team)` under `@on_duty` values zero and one. The expected answers are false and true, with one print per call. Constructing the plan performs neither lookup nor print. [Supervisor procedure](../applications/monad/audit.cod)
+
+The fare filter exposes the limit. A `here` body that reads the builder’s mutable cap needs that particular live slot. Its activation ends on return. Saving the current cap in a wrapper would silently give the snapshot row of the fare matrix. Preserving live updates requires putting the cap in a policy receiver with a sufficient lifetime and retaining its edge. The compiler can supply forwarding code. The application still decides what data survives and when each drive observes it.
+
 ## Two tests beyond fare search
 
 **Parsing.** In the planned production toolchain `pcl.cod` is the parsing HLVM. The CoD parser is an application of that HLVM. A driver can compose and consume a grammar in one lexical scope. The independent-reader workload opens the external `cod.grammar` DBMR in a prebuilt frontend. Store alternative nodes and their typed grammar edges in G. On each drive supply input and session storage, a result owner N that covers subsequent tree use and four fresh callbacks for consumed success, consumed failure, empty success and empty failure. Ordinary ordered choice retries its right child from the saved entry state only on left empty failure. Empty success commits to the left result. Consumption is a protocol decision and cannot in general be reconstructed from an offset comparison. The proposed rule contract selects one outcome exactly once on normal completion. General `here` callability by itself supplies no such law. To exercise independently releasable trees, one run closes the first result region while keeping G, then parses again into another result region with different callbacks. Expressing a generic owner-indexed rule interface and a storable heterogeneous graph remains part of the parser study. [Rule protocol](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#the-rule-interface) · [External grammar workload](../applications/monad/protocol.md#external-codgrammar-as-the-first-hlvm-workload)
@@ -70,12 +92,13 @@ Retaining a fare policy fixes which receiver a later drive uses. Retaining the r
 
 The [closed-pipeline study](https://github.com/e-wrks/eps/blob/main/papers/ClosedEventPipelines.md#where-a-closed-event-pipeline-ends) and [open-network study](https://github.com/e-wrks/eps/blob/main/papers/EventEffectPropagation.md#connecting-two-closed-drives) extend the drive comparison to a seat admitted for later audit. Their joint [Event Processing Systems plan](https://github.com/e-wrks/eps/blob/main/design/EventProcessingSystems.md) uses that boundary to investigate what a local stage and its deployment adapters can share.
 
-The fare traces are hand derivations against the linked project designs. The following experiments specify what could refute the argument or limit its usefulness.
+The fare traces and the forwarding-receiver observations above are predictions from the linked designs. The following experiments specify what could refute the argument or limit its usefulness.
 
 1. Run all six cells of the fare matrix, then repeat with a slot rebind in isolation. A policy lookup at the wrong time should produce a distinguishable offer list.
 2. Instrument both drive implementations with cursor identities and normal replies. Exercise an empty route, duplicate prices, a false reply, an outward return and a checked failure. Compare ordered events up to the stated observation boundary.
 3. Drive the regional plan after its builder has returned and again during reentry. Check the lexical escape diagnostic separately. Reopen a data-only graph and repeat with a compatible reader. A stale callback, lost root or shared per-drive counter fails its corresponding case.
 4. Compare the two representations on a real change request. Add an audit terminal, then replace a live source with replay. Record changed declarations, duplicated policy code and protocol adapters. These measurements could support or qualify the productivity rationale in the companion guide.
+5. Compare the generated shelf receiver with an explicitly written forwarding receiver after the builder returns and the desk backing moves. Check the same shelf and filing count, then refuse allocation during preparation and check that filing never starts. For the supervisor, vary the duty binding between calls and record the two answers and prints.
 
 ## Relation to prior work
 
