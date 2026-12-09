@@ -66,11 +66,11 @@ export own func shelf_for_report(id:ReportId) -> ArchiveShelf {
 proc shelf_on_issue(report:const ReportRequest in O)
     -> action[BookingOutcome -> ArchiveShelf] from (@report_base, @print) in O
     where {owner O} {
-    return shelf_for_report <$> report
+    return shelf_for_report · report
 }
 ```
 
-Here `report` identifies the desk and the caller supplies allocation authority. The compiler supplies a receiver whose call method forwards to `shelf_for_report`. The library’s `<$>` constructs the mapped action in the same desk and retains both receivers. Either reservation can fail before any filing. After the builder returns, a caller supplies a booking outcome. If filing produces report 171080, the mapper takes batch 171 to shelf 17. The selected operation survives through the desk’s receiver, without saving a lexical function holder. [Mapping a report action](https://github.com/e-wrks/cod-lang/blob/a512ba21c1067f24466d4c99dd6a68509223bc4e/design/CallableViewsAndCaptures.md#mapping-a-report-action)
+Here `report` identifies the desk and the caller supplies allocation authority. The compiler supplies a receiver whose call method forwards to `shelf_for_report`. The monad library’s `·` retains the two receivers in the same desk. Its procedural call method runs the reporting stage and passes its report number to the shelf function. Either reservation can fail before any filing. After the builder returns, a caller supplies a booking outcome. If filing produces report 171080, the mapper takes batch 171 to shelf 17. The selected operation survives through the desk’s receiver, without saving a lexical function holder. [Function and procedure composition](https://github.com/e-wrks/cod-lang/blob/a2c15099c010fcb7dc39da29376d1c778e2064e5/spec/libraries/Monad.md#function-and-procedure-layouts-of-composition)
 
 Selection can survive while an answer varies. If the audit module marks `consult_supervisor` with `own proc`, then `action check in desk = consult_supervisor` prepares its receiver. Call `check(team)` under `@on_duty` values zero and one. The expected answers are false and true, with one print per call. Constructing the plan performs neither lookup nor print. [Supervisor procedure](../applications/monad/audit.cod)
 
