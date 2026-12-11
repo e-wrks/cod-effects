@@ -69,6 +69,29 @@ For a hole accepting A, the candidate CoD view is `action[A -> R] … in O`. In 
 
 The first proof target is an operational correspondence in both directions for the fixed-answer fragment. Translate a delimited capture into such a receiver, and read back each generated frame as its evaluation context. Each capture, resumption and return should preserve its types and the sequence of visible operations up to internal dispatch steps. Compare fragments with the same lifetime and state rules. For finite CoD owner budgets, include source-visible construction and refusal on both sides. An unrestricted lambda calculus with unobservable allocation would answer a different question. Typed encodings between delimited control, monadic reflection and effect handlers depend on the particular calculi and type systems. [Forster, Kammar, Lindley and Pretnar, *On the Expressive Power of User-Defined Effects*](https://doi.org/10.1017/S0956796819000121)
 
+### Which part does a loop exit realize?
+
+Consider a game inside an application event loop. One button ends the game with score 42. Another closes the window. Both are dispatched through the same helper. The proposed CoD forms install `@endGame:here (GameResult) -> ⊥` in the game and `@quitApp:here () -> ⊥` in the application. Their single-brace bodies immediately return from their respective supplying activations. The score is the *game's answer*. At the call to `behave @endGame(42)`, the helper receives no value. [Language proposal](https://github.com/e-wrks/cod-lang/issues/35)
+
+Start with the abortive fragment. Write `prompt_p(t)` for a tagged delimiter whose handler returns its argument, and `abort_p(v)` for an exit carrying an evaluated payload. In the following rule, E is a synchronous evaluation context containing no intervening prompt with tag p. It can contain differently tagged prompts. K is the context outside the selected prompt.
+
+```text
+K[prompt_p(E[abort_p(v)])]  →  K[v]
+```
+
+For a single delimiter this is the `shift` reduction above with a handler that ignores k and returns v. Tags make it possible to distinguish the application prompt from the game prompt. Match each active `prompt_p` with a call to a CoD procedure that installs p and immediately returns the exit payload on invocation. Its ordinary return must also agree with the prompt's normal answer. A call inside E that needs to abort invokes the symbol. Under this translation each intervening ordinary call adds one pending frame on either side. A nested installation of p hides the preceding p on both sides. A nested installation of q leaves p selected. Thus at an exit the same suffix is discarded and the same K receives v. Conversely, for programs built by these clauses, reading the installing activations as prompts and the two exit bodies as aborts reconstructs that step. This local correspondence assumes live, well-bracketed installations, no replay, an immediate outward return, and successful payload preparation and cleanup. The checked bottom type alone also admits throwing and divergence. [Tagged prompts and aborts in the Racket reference](https://docs.racket-lang.org/reference/cont.html)
+
+| A deep helper requests | Predicted observation with a cleanup marker in each loop |
+| --- | --- |
+| End the inner of two games with 42 | Inner cleanup, outer game receives 42. A second end-game request reaches the restored outer installation. |
+| Quit the application from inside a game | Game cleanup, then application cleanup. The pending scoreboard update is skipped. |
+
+The [executable reference](examples/ScopedLoopExits.hs) uses GHC’s tagged prompts for these two selections. The nested game prints `inner 42`, then the restored outer game delivers `score 43`, followed by `after app`. Window close prints only `after app`. The program checks these traces independently of CoD and also checks the two-resumption result below. Run it with `ghc -Wall -Werror ScopedLoopExits.hs -o scoped-loop-exits && ./scoped-loop-exits` from `papers/examples/` using GHC 9.10.3.
+
+Cleanup is an additional CoD observation. A comparison that records it must equip the reference context with the same ordered cleanup actions. A failure escaping cleanup is a different outcome and falls outside the successful reduction. These are predictions for the proposed installed-symbol form. The code and compiler evidence are tracked with the [language case](https://github.com/e-wrks/cod-lang/issues/35).
+
+In this fragment the suspended suffix is used **zero times**. For a separating example, `D[1 + shift (λk. k(2) + k(3))]` has answer 7. The two invocations of k return 3 and 4 to the handler. The immediate loop exit exposes no k with which to do that. The paper's construction using explicit frames can be evaluated separately on resumption, delimiter reinstatement and higher-order answers. Full equivalence still requires the two-way argument for that larger fragment.
+
 ### A machine for the fixed-answer fragment
 
 Use two sequences. K contains the pending ordinary operations up to the current delimiter. M contains the suspended outer segments, including where each invocation should return its answer. For a hole of type A, write `K : A ⇒ R` when plugging in an A completes that segment with an R. The empty segment has type `R ⇒ R`. A stored resumption holds only the selected K. An invocation supplies a new return destination in M. In a pure, single-delimiter, fixed-R world, the four control transitions are:
