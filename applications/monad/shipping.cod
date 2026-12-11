@@ -1,5 +1,5 @@
 # The shipment factory connects freight, booking and reporting.
-using "./surface/monad.cod" { (·), (<$>), (>>=), (<&>), (<|>), pure, join };
+using "monad" { (·), (<$>), (>>=), (<&>), (<|>), pure, join };
 using symbol "std:io" @print;
 using "./shipping_types.cod" { Quote, BookingOutcome, ReportId, FilingBatch, ArchiveShelf };
 using "./freight.cod" { QuoteUnavailable, var @tariff, var @stock, var @approval };
