@@ -9,7 +9,7 @@ What does an operation keep from its construction, what does its caller supply, 
 
 ## Companion programs
 
-The [shipment example](applications/monad/README.md) includes the [library source](applications/monad/surface/monad.cod), its [client](applications/monad/shipping.cod), and a separately runnable [ordinary CoD comparator](applications/monad/__main__.cod). Its README gives the command and expected observations. The [protocol](applications/monad/protocol.md) distinguishes the comparator from the proposed action interface and describes the independent-reader experiment.
+The [shipment example](applications/monad/README.md) runs a [client](applications/monad/shipping.cod) of the [bundled monad library](https://github.com/e-wrks/cod-seed/blob/b8e32bded808f9b383863e0a1a3b2fe472ecd216/booter/library/monad/__modu__.cod) and includes a separately runnable [ordinary CoD comparator](applications/monad/__main__.cod). Its README gives the command and expected observations. The [protocol](applications/monad/protocol.md) distinguishes the comparator from the proposed action interface and describes the independent-reader experiment.
 
 The [tile inspection comparison](papers/examples/ComposedTileReport.md) and [scoped audit](papers/examples/ScopedTileAudit.md) accompany the [Haskell program](papers/examples/ThreeBusinessTransformers.hs). The [domain-operation guide](docs/BuildingReusableDomainOperations.md) and [effect-composition guide](docs/ScopedEffectComposition.md) work through application use.
 

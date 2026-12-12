@@ -4,7 +4,7 @@ Read **`action[-> A] throwing X from F in O`** as “a computation I can run to 
 
 **Trivially composable** describes the work required of a monad author. The freight team writes its domain operations and declares their `throwing` and `from` effects. The audit team does the same for reporting. Those declarations are all either team contributes to composition. The shipping desk can immediately write `request >>= book >>= report`. Both teams use one implementation of `>>=` from a library written independently of them. [Freight declarations](surface/freight.cod) · [Audit declarations](surface/audit.cod) · [Shipment](shipping.cod)
 
-The [shared library](surface/monad.cod) declares `data (>>=)` with two `action` fields. Its factory selects two receivers in one owner. Its call method obtains the first field’s result and passes it to the second. Type parameters carry the two checked-exception sets and the two incoming-symbol sets. The library writes the union formula once for every compatible pair of actions. Its Boolean operators use the same field and union rules. Their call bodies use ordinary short-circuit `&&` and `||`. This lets accounts and supervisors compose independent approval decisions. The same library exports the archive composition and mapping operators `·` and `<$>`.
+The [bundled monad library](https://github.com/e-wrks/cod-seed/blob/b8e32bded808f9b383863e0a1a3b2fe472ecd216/booter/library/monad/__modu__.cod) declares `data (>>=)` with two `action` fields. Its factory selects two receivers in one owner. Its call method obtains the first field’s result and passes it to the second. Type parameters carry the two checked-exception sets and the two incoming-symbol sets. The library writes the union formula once for every compatible pair of actions. The desk writes `both(item, customer <|> supervisor)`. A failed stock check skips both approval checks, and a successful customer approval skips the supervisor. The same library exports unary composition (`·`) and ready-action mapping (`<$>` and `<&>`).
 
 The library defines `join` for a computation that selects another action. When the desk already has an issued report ID, `issued = pure(issued_id)` constructs a `pure[ReportId]` receiver in the field’s owner. Its one-argument constructor saves the ID and its niladic call operator returns it. In [`filing_for_quote`](shipping.cod), a low quote selects an issued report ID and a high quote selects a fresh filing. Calling `request >>= policy` obtains the quote and returns that selection. Calling `join(request >>= policy)` also invokes the selection. Only the fresh filing issues a report. The [engineering analysis](protocol.md#implementing-the-library) traces these declarations through separate compilation, receiver storage and invocation.
 
@@ -20,7 +20,7 @@ action shelved = (shelf_for_batch · filing_batch) · reporting
 
 The two bound functions compose right to left. The outer composition passes the `BookingOutcome` to `reporting`, which issues one report under the current bindings. It then maps that ReportId to its shelf. Construction retains the two callable selections. The caller runs them by invoking `shelved(outcome)`.
 
-For a ready niladic action, `(shelf_for_batch · filing_batch) <$> shipment(request, limit, report)` maps the ID returned by the shipment. If quotation fails, booking, reporting and mapping are skipped. Looking up a previously issued ID uses the direct call `shelf_for_batch(filing_batch(id))`. Report 171080 maps to batch 171 and shelf 17. [Shipment source](shipping.cod) · [Filing rules](audit.cod) · [Monad specification](https://github.com/e-wrks/cod-lang/blob/da6e909c85be22ec05ac8a3abe8d7757f5e7d98f/spec/libraries/Monad.md)
+For a ready niladic action, `shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch` maps the ID returned by the shipment. If quotation fails, booking, reporting and mapping are skipped. Looking up a previously issued ID uses the direct call `shelf_for_batch(filing_batch(id))`. Report 171080 maps to batch 171 and shelf 17. [Shipment source](shipping.cod) · [Filing rules](audit.cod) · [Monad specification](https://github.com/e-wrks/cod-lang/blob/d92e60eb8f92f009ac221be5a97708853fe053d3/spec/libraries/Monad.md)
 
 ## What can you substitute?
 
@@ -34,7 +34,7 @@ Sometimes the policy needs one quote and *two uses of the remainder*. The runnab
 
 ## Run it
 
-From the repository root, use a hosted booter installation and its companion Clang on PATH. The first command runs the shared library. The second runs the comparator.
+From the repository root, use a hosted booter with the [bundled mapping and Boolean API](https://github.com/e-wrks/cod-seed/blob/b8e32bded808f9b383863e0a1a3b2fe472ecd216/booter/library/monad/__modu__.cod) and its companion Clang on PATH. The first command runs the shipment through that library. The second runs the explicit-call comparator.
 
 ```sh
 cod-booter --run applications/monad/shipment.cod
