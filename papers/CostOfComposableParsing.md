@@ -8,7 +8,7 @@ Working paper · 14 December 2026 · [Research question and evidence](https://gi
 
 Can grammar authors compose recursive rules in CoD while the library bounds the native control stack and approaches the cost of handwritten parsing? We study three decisions together. Which calls can retire immediately? Where does unfinished work live? Which parts of a grammar can the implementation specialize without changing observable behavior?
 
-We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. We give conditions for a stack bound when a library loop stores those obligations explicitly. Two versions kept their respective sampled native spans constant from 8 to 100,000 nested calls, including recovery from a missing close. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification than the first loop on five of the six inputs. The second loop reduced storage for groups and left folds. On 1,000 nested calls, its median verified time was 7.95 ms, between recursive CoD at 14.30 ms and a restricted handwritten reader at 3.98 ms. Prefix sharing can change commitment and diagnostic position. Even with exact operator matching, reordering a fixed vocabulary reversed the timing advantage of a first-byte index.
+We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. We give conditions for a stack bound when a library loop stores those obligations explicitly. Two versions kept their respective sampled native spans constant from 8 to 100,000 nested calls, including recovery from a missing close. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification than the first loop on five of the six inputs. The second loop reduced storage for groups and left folds. On 1,000 nested calls, its median verified time was 7.95 ms, between recursive CoD at 14.30 ms and a restricted handwritten reader at 3.98 ms. Prefix sharing can change commitment and diagnostic position. Even with exact operator matching, reordering a fixed vocabulary reversed the timing advantage of a first-byte index. A prebuilt reader accepted changes to a typed grammar within a fixed set of operations.
 
 ## Where recursion costs space
 
@@ -290,11 +290,57 @@ sed -i '1,3!s/decimal </decimal !/' shared.operators
 sample distinct_last 3212
 ```
 
-### Other opportunities
+### A byte count can replace a loop
 
-For counted input the byte count is available only after parsing the head. Compare a direct bounded scan with a general repetition while preserving the failure position on a short payload.
+In the [manifest grammar][counted-case], the header specifies a byte count and the line index gives the first inadmissible offset. The payload is opaque. To return a source span the parser only needs to compare the count with the remaining extent. When the count fits, it advances once. A short read stops at the limit, reports `payload byte` and preserves the previous span. The failure is empty if no byte was available and consumed if the parser advanced. Zero succeeds with an empty span.
 
-Use one typed grammar to compare a direct implementation, a prebuilt reader executing a grammar graph and a variant that specializes selected operations. Reject a graph connecting a name result to an expression input without a conversion before any action runs. Exercise one grammar twice with independent output owners. Release the first result and read the second. This tests the [packaged grammar design][image] independently of work on the production compiler.
+We replaced that operation with [repeated one-byte calls][byte-repeat] using the same limit and a private span until success. Both implementations passed the primitive checks and the 20 manifest observations, including recovery after a short line. The [timed test][byte-test] requests 65,535 bytes and varies the admissible extent between 65,535 and 65,534. It checks offsets, consumption, the expected label and the old span on failure. The short case uses a shorter limit on the same buffer.
+
+Each process ran a direct, repeated, repeated and direct batch, with 16 pairs of success and failure per batch. We averaged each method's two times within the process. Values are median milliseconds per batch with the range across five processes. The [measurements](examples/ParsingCounts.csv) include run creation and disposal. They exclude file loading, line indexing and declaration recovery.
+
+| Series | Direct span | Repeated byte parser |
+| --- | ---: | ---: |
+| Initial | 0.355 (0.237–0.365) | 181.060 (179.576–190.515) |
+| Repeat | 0.354 (0.233–0.391) | 189.816 (185.857–193.290) |
+
+The direct path avoids a parser invocation per byte. Decoding, validating or transforming the payload would add work that this experiment omits. For reproduction use [the source-driver archive][counted-case] and `./check-count.sh` with its path at revision `524af94`.
+
+### What can a prebuilt reader change?
+
+We compiled a [reader][reader] before supplying the expression grammar. The file can contain up to ten instructions with typed connections drawn from a closed vocabulary. For example, the following six rows use zero-based row numbers.
+
+```text
+N---
+M0--
+C015
+Q---
+G5--
+E342
+```
+
+Row 0 recognizes a name. Row 1 converts its span to an expression. Row 2 recognizes the name once and uses that conversion if there is no call opener. After an opener, the arguments use entry 5. Rows 3 and 4 provide quoted and grouped expressions. Row 5 selects those rows and the named branch. The [validator][read-graph] requires earlier targets on all edges except reentry after a consumed group or call opener. This ordering rules out a cycle of nonconsuming edges. It also requires the optional call and its conversion to reference the same name row.
+
+| Change after compilation | `x` | `f(x)` | `x_y` |
+| --- | --- | --- | --- |
+| Original graph | Name | Call | Name |
+| Entry ends in 1, selecting just the conversion | Name | Failure at byte 1 | Name |
+| Call and conversion select a second name row that disallows underscores | Name | Call | Failure at byte 1 |
+
+Each failure committed, with no root. Each parse had fresh run and output owners, and the [client][reader-check] checked the tree after closing the run. The seven invalid graphs in [the script][reader-script] failed before its action marker in both modes. They include a bare name where an expression is required, an unguarded cycle and a call whose conversion expects a different name. This fixture reports a failed precondition for both invalid and unreadable files.
+
+The `E` entry follows the validated named branch at each use. Changing only the entry byte to `S` reuses the selected name row and call decision saved during validation. Both modes allocate the same plan and passed all 25 expression observations. The [direct client][direct-atom] has those decisions in its compiled code. Quoting, grouping and the available constructors remain fixed in the reader. This tests one part of the [packaged parser design][image]. It leaves installation of a general grammar image and extension with new operations open.
+
+The [measurements](examples/ParsingReader.csv) cover six shapes at 8, 64, 1,000 and 100,000 under a 512 KiB native stack. The run and result extents, reservation counts and requested bytes matched for each input. The graph lives separately in the grammar owner.
+
+| Variant | Sampled native span, bytes | Median grammar preparation, µs (range) |
+| --- | ---: | ---: |
+| Direct | 62,592 | 16.97 (11.87–26.28) |
+| Follow edges (`E`) | 64,672 | 42.18 (27.31–72.65) |
+| Reuse decision (`S`) | 64,672 | 36.98 (27.32–67.48) |
+
+Preparation covers 24 processes per variant. It includes graph file access, validation and plan construction in both reader modes. Both compute the cached decision. The difference between their preparation medians supplies no evidence of a cheaper validation algorithm. Each cell for a particular input and variant has just one timed batch of three parses. This experiment cannot establish a throughput ranking.
+
+At [2ed3902][reader], run `reader/check.sh` from `workloads/level-3/fixity-expressions`. Run `STACK_KIB=512 REPEATS=3 ./depth.sh reader 8 64 1000 100000` and repeat with `current` for the direct client.
 
 ## Evidence needed for a production choice
 
@@ -303,7 +349,7 @@ Use one typed grammar to compare a direct implementation, a prebuilt reader exec
 | Tagged recursive library | Which input shapes grow sampled stack, and what does a grammar author write today? | Measured above |
 | Terminal transfers alone | How much does retiring a forwarding call save? | [Matched wrappers](#what-does-one-tail-transfer-save) still grow with nesting |
 | Explicit pending operations | Where does unfinished work live on success and failure? | [Two loops and two storage controls](#which-storage-can-the-parser-reuse) measured on six input shapes |
-| Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | [First-byte lookup measured](#when-does-a-first-byte-index-pay). Reader and counted input remain open |
+| Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | [Operator lookup](#when-does-a-first-byte-index-pay), [counted payloads](#a-byte-count-can-replace-a-loop) and a [closed reader](#what-can-a-prebuilt-reader-change) measured. Broader specialization remains open |
 | Integrated candidate | Can users write the three grammars with the chosen public library and retain the observed behavior and cost improvements? | Open |
 
 For each material change, retain a reproducible revision, inputs, build flags, raw observations and remaining counterexamples. Record a losing variant alongside the case that ruled it out. A research tag in `cod-seed` is useful when the comparison changes. The [tracking issue][issue] connects those revisions to this paper.
@@ -317,7 +363,7 @@ For each material change, retain a reproducible revision, inputs, build flags, r
 
 On the measured CoD implementation, associativity changes the amount of suspended work enough to reverse the ordering suggested by regional allocation volume. The prefix experiment shows another constraint on reducing that work. A transformation that restores branch selection can still change the error seen by a recovery handler. We therefore need independent evidence for stack usage, storage and observable parsing behavior.
 
-A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The library can manage typed operands for both expression grammars. A left fold benefits from slot reuse, while a nested group benefits from skipping expectations at a private delimiter. Both changes depend on what remains observable to the caller. Recovery still retains abandoned work. The handwritten example gives up runtime configuration and detailed diagnostics. The operator trial shows that a lookup optimization depends on which rows the grammar actually reaches. Closing the timing gap while retaining runtime configuration and testing all three grammars remain open problems.
+A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The library can manage typed operands for both expression grammars. A left fold benefits from slot reuse, while a nested group benefits from skipping expectations at a private delimiter. Both changes depend on what remains observable to the caller. Recovery still retains abandoned work. The handwritten example gives up runtime configuration and detailed diagnostics. The operator trial shows that a lookup optimization depends on which rows the grammar actually reaches. An opaque counted payload permits a direct extent check. A prebuilt reader can validate grammar connections before executing actions, within the tested vocabulary. Closing the timing gap while retaining runtime configuration and testing all three grammars remain open problems.
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [tag]: https://github.com/e-wrks/cod-seed/tree/pcl/megaparsec-9.8.3-baseline
@@ -366,3 +412,11 @@ A forwarding procedure can retire even while its caller still owes a reduction. 
 [dispatch-script]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/workloads/level-3/authored-operators/dispatch.sh
 [probes]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/workloads/level-3/authored-operators/CompareDispatch.cod
 [routes]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/booter/library/pcl/Fixities.cod#L65-L106
+[counted-case]: https://github.com/e-wrks/cod-seed/blob/524af948c167651c82e71fefeba0c6c5f55baa64/workloads/level-3/transfer-manifest/README.md#counted-payload-cost
+[byte-repeat]: https://github.com/e-wrks/cod-seed/blob/524af948c167651c82e71fefeba0c6c5f55baa64/workloads/level-3/transfer-manifest/RepeatedBytes.cod
+[byte-test]: https://github.com/e-wrks/cod-seed/blob/524af948c167651c82e71fefeba0c6c5f55baa64/workloads/level-3/transfer-manifest/CheckByteCount.cod
+[reader]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/reader/README.md
+[read-graph]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/reader/ReadGraph.cod
+[reader-check]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/reader/CheckReader.cod
+[reader-script]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/reader/check.sh
+[direct-atom]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/CostAtom.cod
