@@ -8,7 +8,7 @@ Working paper · 14 December 2026 · [Research question and evidence](https://gi
 
 Can grammar authors compose recursive rules in CoD while the library bounds the native control stack and approaches the cost of handwritten parsing? We study three decisions together. Which calls can retire immediately? Where does unfinished work live? Which parts of a grammar can the implementation specialize without changing observable behavior?
 
-We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. A library loop stored those obligations explicitly. Its sampled native span stayed at 55,392 bytes from 8 to 100,000 nested calls, including recovery from a missing close. We give conditions for a stack bound and measure the storage the loop retained. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification on five of the six inputs. A prefix experiment shows why specializing the grammar must preserve commitment and diagnostic position together.
+We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. We give conditions for a stack bound when a library loop stores those obligations explicitly. Two versions kept their respective sampled native spans constant from 8 to 100,000 nested calls, including recovery from a missing close. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification than the first loop on five of the six inputs. The second loop reduced storage for groups and left folds. It retained abandoned work after a failed call. A prefix experiment shows why specializing the grammar must preserve commitment and diagnostic position together.
 
 ## Where recursion costs space
 
@@ -182,7 +182,7 @@ The [measurement code][observer] reads the used extent of `P` just before releas
 | Powers | 20,000,528 | 12,800,144 |
 | Missing outer close and recovery | 28,801,152 | 12,000,144 |
 
-Two results identify where to look for savings. The failed call chain retained as many bytes in `N` as the valid one, even though recovery published only a leaf. Also, the left fold retained exactly as many bytes in `N` as the right fold. The [grammar action][action] reuses a child slot while its parent is active. Once the top slot is popped, the next addition allocates a fresh slot. The author also has to implement `SaveLeft` and `BeginCall`. The next trial puts saved operands and slot reuse inside the library and leaves typed construction with the grammar. A numeric grammar without calls should be able to omit argument-list handling.
+Two results identify where to look for savings. The failed call chain retained as many bytes in `N` as the valid one, even though recovery published only a leaf. Also, the left fold retained exactly as many bytes in `N` as the right fold. The [grammar action][action] reuses a child slot while its parent is active. Once the top slot is popped, the next addition allocates a fresh slot. The author also has to implement `SaveLeft` and `BeginCall`. This motivated a [second loop](#which-storage-can-the-parser-reuse) that puts saved operands and slot reuse inside the library.
 
 ### Cost of three verified parses
 
@@ -216,6 +216,27 @@ GHC_STACK=256m REPEATS=3 ./depth.sh megaparsec 8 64 100000
 
 These commands produce one sample for each input. For the timing table we reused each executable and launched a fresh process per input in the order recorded in the CSV. For the direct-call column, repeat `recursive` with one change to a temporary copy of the script in the same directory. Move the [marker insertion on line 53][mark] immediately below the closing `fi` on line 54. This selects the transfer convention while preserving the original grammar. The stock `recursive` command retains the original convention. The `ordinary` and `transfer` commands already insert the marker.
 
+## Which storage can the parser reuse?
+
+The [second loop][typed] moves the saved operands into the library. The grammar author creates one empty workspace per live phrase and supplies typed constructors. The [numeric grammar][numeric-typed] uses `ExpressionDrafts[Formula]` and `build_terms` for literals, groups and binary operators. It reads the operation from the runtime table at the selected row. The [grammar with calls][calls-typed] adds an `ArgumentDraft` type and `build_arguments` to open a list, append each argument and publish the call. Neither grammar has to handle `SaveLeft` or push a frame.
+
+Consider `f(g(a),h(b))`. The parser can reuse the workspace for the inner calls once it has finished `g(a)`. Reusing the published list itself would allow `h(b)` to overwrite the earlier child. The [test][pending-check] verifies both chains after the run owner closes. It first makes the result owner refuse growth during a nested call. The failure must leave the alternative unentered, with no published root or registered syntax error. Both checks passed. The two expression drivers also retained their 25 and 36 observations.
+
+### Separating two costs
+
+We repeated the six input shapes at 8, 64 and 100,000 with the same checked compiler, driver, regional representation and 512 KiB native stack limit. The sampled span on the second loop was 62,624 bytes throughout, up from 55,392. At 100,000 the following two changes account for the largest storage savings. Each row compares the second loop with a copy that disables just one change.
+
+| Input and region | With the change disabled, bytes | Second loop, bytes | Fewer reservation requests |
+| --- | ---: | ---: | ---: |
+| Groups, run owner `P` | 28,800,552 | 9,600,528 | 800,001 |
+| Additions, result owner `N` | 12,800,160 | 9,600,192 | 99,999 |
+
+**When the stop is private.** An expression can stop because the next byte closes its group. The [group check][private-close] can skip building expected operators when the exit is private, the cursor still points at `)`, no operator is available, no conflict is pending and the parser consumes the delimiter immediately. An argument builder can run before a comma or closing parenthesis is consumed. A public caller can also inspect expectations. Those paths still construct them. The change saved 19,200,024 bytes for nested groups and left the run extent unchanged for nested calls.
+
+**When the first slot is free.** A left fold can reuse the [first pending slot][slot] after every reduction. At 100,000 additions, saving 99,999 allocations of 32 bytes each accounts for the full difference of 3,199,968 bytes. A right fold still needs the saved values simultaneously. Its result extent stayed at 12,800,160 bytes in both versions. Recovery from a missing outer close still retained 12,000,176 bytes in the result owner despite publishing only the later declaration. Reuse within a phrase does not reclaim abandoned allocations across declarations.
+
+All four variants passed the driver's tree and recovery checks. The [72 measurements](examples/ParsingStorage.csv) record the sampled spans, reservation counts, requested bytes and used extents. Repeat `STACK_KIB=512 REPEATS=1 ./depth.sh current 8 64 100000` with each matching library and client. Use [8b71bee][loop-tag] for `protocol` and [164f1df][typed-revision] for `typed`. For `eager`, replace `private_exit` with `false` in the group check at line 726 of that revision. For `fresh`, start again from `typed` and replace the null arm at line 805 with `null -> {}` so the next push creates a new first slot. The group and addition controls isolate storage effects. The timing series above applies only to the first loop.
+
 ## How much work can specialization remove?
 
 [Willis, Wu and Pickering (2020)](https://doi.org/10.1145/3409002) use static parser structure and staging to specialize selective parsers. [Yallop, Xie and Krishnaswami (2023)](https://arxiv.org/abs/2304.05276) study fused lexing for deterministic parsing. Our question is which transformations survive the combination of runtime vocabulary, observable commitment, typed actions, recovery and separately loaded grammar data.
@@ -230,7 +251,7 @@ Use one typed grammar to compare a direct implementation, a prebuilt reader exec
 | --- | --- | --- |
 | Tagged recursive library | Which input shapes grow sampled stack, and what does a grammar author write today? | Measured above |
 | Terminal transfers alone | How much does retiring a forwarding call save? | [Matched wrappers](#what-does-one-tail-transfer-save) still grow with nesting |
-| Explicit pending operations | Where does unfinished work live on success and failure? | [First library loop](#moving-the-pending-operations-into-the-library) measured on six input shapes |
+| Explicit pending operations | Where does unfinished work live on success and failure? | [Two loops and two storage controls](#which-storage-can-the-parser-reuse) measured on six input shapes |
 | Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | Proposed |
 | Integrated candidate | Can users write the three grammars with the chosen public library and retain the observed behavior and cost improvements? | Open |
 
@@ -245,7 +266,7 @@ For each material change, retain a reproducible revision, inputs, build flags, r
 
 On the measured CoD implementation, associativity changes the amount of suspended work enough to reverse the ordering suggested by regional allocation volume. The prefix experiment shows another constraint on reducing that work. A transformation that restores branch selection can still change the error seen by a recovery handler. We therefore need independent evidence for stack usage, storage and observable parsing behavior.
 
-A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The result owner retained abandoned work, and grammar authors had to manage saved operands. The next comparison tests whether the library can reuse that storage and hide the bookkeeping while preserving the observed behavior. Handwritten controls, specialization and evaluation across all three grammars remain open.
+A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The library can manage typed operands for both expression grammars. A left fold benefits from slot reuse, while a nested group benefits from skipping expectations at a private delimiter. Both changes depend on what remains observable to the caller. Recovery still retains abandoned work. Handwritten controls, specialization and comparable timings across the three grammars remain open.
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [tag]: https://github.com/e-wrks/cod-seed/tree/pcl/megaparsec-9.8.3-baseline
@@ -280,3 +301,10 @@ A forwarding procedure can retire even while its caller still owes a reduction. 
 [loop]: https://github.com/e-wrks/cod-seed/blob/8b71bee3e002cd24b1f00cd86286da9b18bfb193/booter/library/pcl/Expressions.cod#L499
 [action]: https://github.com/e-wrks/cod-seed/blob/8b71bee3e002cd24b1f00cd86286da9b18bfb193/workloads/level-3/fixity-expressions/Expressions.cod#L110
 [loop-tag]: https://github.com/e-wrks/cod-seed/tree/pcl/loop-protocol-trial
+[typed-revision]: https://github.com/e-wrks/cod-seed/commit/164f1dfda9939106154f83a0fbb7552113a10e3f
+[typed]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/booter/library/pcl/Expressions.cod#L597-L638
+[numeric-typed]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/workloads/level-3/authored-operators/NumericTerms.cod#L109-L127
+[calls-typed]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/workloads/level-3/fixity-expressions/CostParser.cod#L39-L65
+[pending-check]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/workloads/level-3/fixity-expressions/CheckPending.cod
+[private-close]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/booter/library/pcl/Expressions.cod#L723-L744
+[slot]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/booter/library/pcl/Expressions.cod#L787-L832
