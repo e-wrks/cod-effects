@@ -4,7 +4,7 @@ Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtu
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3, including the code that carries parse results, publishes a declaration and recovers from failure. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Passing a parsed value to the next rule remained more involved in CoD. The two byte-counting rules still needed separate named adapters and explicit output storage. These cases support a claim about the locality of particular edits. They leave a gap in the everyday work of composing dependent rules. In a follow-up experiment the rule returned an integer on success and invoked a scoped exit on failure. Moving that exit outside a rewind caused the parser to skip a valid alternative.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. For rules whose next action depends on a parsed integer, a typed callback removed two named adapters. The way the rule reports failure matters for reuse. A scoped exit could skip a requested rewind. Returning failure normally preserved the rewind. A new alternative starting with the callback helper needed one explicit step to begin independently of the preceding failure.
 
 ## A declaration changes the next expression
 
@@ -306,7 +306,7 @@ bash papers/examples/grammar-authoring/lists.sh /path/to/cod-seed
 
 ## Two edits to a second grammar
 
-The [manifest experiment][manifest-edits] separates two questions. Can one production use a number it has just read to decide how much input to consume? Can another production join an ordered choice without changing where the parser commits? The [first edit][limits-edit] includes the Haskell definitions and the CoD definitions. The [baseline patch][limits-base] puts the counting helper in the CoD grammar and expands the choices. The candidate promotes the helper to the public library. The same Haskell source serves both comparisons.
+The [manifest experiment][manifest-edits] separates two questions about the original [counted input][counted] and [ordered alternatives][choices]. Can one production use a number it has just read to decide how much input to consume? Can another production join an ordered choice without changing where the parser commits? The [first edit][limits-edit] includes the Haskell definitions and the CoD definitions. The [baseline patch][limits-base] puts the counting helper in the CoD grammar and expands the choices. The candidate promotes the helper to the public library. The same Haskell source serves both comparisons.
 
 ### A number determines the next read
 
@@ -392,7 +392,7 @@ The numeric grammar reads its operator vocabulary from a file. Changing [`left`]
 
 ## Where the authoring work remains
 
-The [side-by-side comparison][review] separates the cost of writing the library, setting up one grammar, editing a production and observing a run. We judge locality by which definitions have to change together. We judge composition by what the author has to pass between them. The two measures give different answers.
+The [round-two comparison][review], including [tooling recovery][tooling], predates the [typed callback](#binding-the-number-in-the-production). It separates the cost of writing the library, setting up one grammar, editing a production and observing a run. We judge locality by which definitions have to change together. We judge composition by what the author has to pass between them. The two measures give different answers.
 
 | Change | What the evidence supports | What the CoD author still handles |
 | --- | --- | --- |
@@ -418,7 +418,7 @@ We made one deliberately wrong edit in each implementation. These errors occur a
 | Construct `ResultSlot[Row]` where [`parsed`][candidate] passes an expression slot | The checked booter rejects the call at `Reader.cod:221:9` with `operand checking failed (code 2)` |
 | Replace `maybe (Name name) id suffix` with `maybe name id suffix` in [`named`][hs] | GHC rejects `Operators.hs:83:21` and identifies expected `Expr` and actual `Token` |
 
-Both tools located a bad use. Only the second diagnostic told the author which two types to inspect. This is evidence about the tested compilers. Another [compiler limitation][work] affects the shape of the CoD rule. Passing `row.rank` directly as the decimal output in the continuation produced a runtime fault on `infixl 6 (<+>)` with the checked booter at 18d11f6. The working reader parses into a local integer and writes the field on success. We count that workaround as effort for authors using this compiler. Its status as a compiler finding is separate from the library comparison.
+Both tools located a bad use. Only the second diagnostic told the author which two types to inspect. This is evidence about the tested compilers. Another [compiler limitation][work] affects the shape of the CoD rule. Passing `row.rank` directly as the decimal output in the continuation produced a runtime fault on `infixl 6 (<+>)` with the checked booter at 18d11f6. The round-two reader parses into a local integer and writes the field on success. The [later callback](#reuse-for-an-operator-rank) removes this local without exercising the failing call. We count that workaround as effort for authors using this compiler. Its status as a compiler finding is separate from the library comparison.
 
 ### Limits of the comparison
 
@@ -426,7 +426,7 @@ The [final verification][verification] retained the existing 25 cost, 36 numeric
 
 ## Passing a parsed value to the next rule
 
-**Follow-up in progress.** In the [round-two comparison][second-round], CoD still required two named adapters to read two kinds of counted payload. Can a grammar author express the dependency inside the production and keep the point of commitment visible?
+In the [round-two comparison][second-round], CoD required two named adapters to read two kinds of counted payload. Can a grammar author express the dependency inside the production and keep the point of commitment visible?
 
 In `note leading 2 : x`, the parser reads a count of two, consumes the separator, then reads the bytes for a space and `x`. In `frame p [2]:a`, the same count leads to a short read. Understanding the first line requires following the value. Understanding the second also requires knowing whether the parser can still try a different rule.
 
@@ -447,7 +447,7 @@ The [CoD helper][counted-line] takes the upper bound and three labels. It choose
     return continue_with(() => {{ take_bounded_bytes(session, source, issue, result, count, past, item):void }}, session, issue)
 ```
 
-This code runs for both callers. Count it once as library work. The [two grammar adapters][corrected] still supply the separator, pass the session and diagnostic, and lend a place for the result. Those costs recur. A shorter spelling for this particular helper would leave open whether a different typed result can drive a different next operation.
+This code runs for both callers. Count it once as library work. The [two grammar adapters][corrected] still supply the separator, pass the session and diagnostic, and lend a place for the result. Those costs recur. An operator declaration offers a second use. There the number supplies a rank to retain across the next parse.
 
 ### A control for the scope of choice
 
@@ -470,7 +470,7 @@ Run the [driver][dependent-check] with a local `cod-seed` repository containing 
 bash papers/examples/dependent-rules/check.sh /path/to/cod-seed
 ```
 
-The driver takes a private archive, applies the same paired edit as the [manifest comparison][corrected] and exports the resulting Haskell rules to the observer. GHC 9.10.3 matched [15 expected observations][dependent-results]. The comparison with the revised CoD productions is in progress.
+The driver takes a private archive, applies the same paired edit as the [manifest comparison][corrected] and exports the resulting Haskell rules to the observer. GHC 9.10.3 matched [15 expected observations][dependent-results]. The [CoD observer][lexical-observe] matched those observations with all three versions of the grammar.
 
 ### A scoped exit can skip a rewind
 
@@ -489,23 +489,101 @@ The CoD test uses the same [decimal reader][rewind-number] in all four cases. It
 
 [`attempt`][rewind-attempt] restores the saved state after its child returns. A guard around the whole first alternative still allows a return past that step. The [choice][rewind-choice] then acts on the failure it actually received. For the exit to work here, the author has to place its guard inside the innermost combinator that needs to inspect the failure. Adding a rewind to a working choice can change where that guard belongs. We therefore kept ordinary failure returns for the next experiment, where a successful read supplies its value to a lexical callback.
 
-To repeat both controls, pass a booter with its matching library as the second argument. We used the [checked booter][cod-booter] with the [round-two library][pcl-library].
+### Binding the number in the production
+
+In [the revised grammar][lexical-frame], the count policy precedes the binding. The callback receives `size` only after the decimal succeeds. Compare the [earlier note and its adapter](#a-number-determines-the-next-read) with the complete replacement.
+
+```cod
+export proc parse_note(source:const SourceBytes in S, lines:const SourceLines in S,
+    ref run:ParseSession in P, issue:Diagnostic in P, result:InlineFrame in N) -> bool
+    where {const owner S, owner P, const owner N} {
+    val start <- run.state.offset;
+    if (!read_keyword_name(source, run, issue, result.name, "note", "note name")) return false;
+    if (!decimal_then(run, source, issue, 3:UInt64, "note length", "note exceeds 3 bytes", true -> hint) (size) => {
+        take_manifest_space(source, run);
+        continue_with(() => {{ expect_chunk(run, source, issue, ":"):void }}, run, issue):void;
+        line_bytes_after(run, source, lines, issue, result.payload, size, "note byte"):void
+    }) return false;
+    result.declaration.first <- start;
+    result.declaration.past <- run.state.offset;
+    return true
+}
+```
+
+The [frame rule][lexical-frame] has the same shape. Its `attempt` ends after the opening bracket and horizontal space. Failure there skips the decimal. Once the bracket matches, a bad count commits. The separator still belongs to the author.
+
+```cod
+    attempt(() => {{ parse_inline_head(source, run, issue, result) }}, run);
+    if (!decimal_then(run, source, issue, rule.maximum, "payload length", "payload length exceeds 65535 bytes", true -> hint) (size) => {
+        separator(source, run, issue);
+        line_bytes_after(run, source, lines, issue, result.payload, size, "payload byte"):void
+    }) return false;
+```
+
+The [public helper][lexical-helper] keeps the temporary integer and calls [`continue_with`][lexical-continue] twice. The first call checks the preceding outcome and reads the number. The second runs the supplied body and preserves consumption and diagnostic hints. The library also factors the indexed byte read into `line_bytes_after`. A failed separator skips even the index lookup. The author still supplies an output place and the index on a successful path.
+
+| Work in `InlineFrame.cod` | [Corrected counting helper][corrected] | [Typed callback][lexical-frame] |
+| --- | --- | --- |
+| Named body adapters | `note_body` and `frame_body` | None |
+| Named procedures including the public rules | 6 | 4 |
+| Times the author passes `run` and `issue` as arguments | 24 and 19 | 22 and 17 |
+| Payload destination | Passed through each adapter | `result.payload` at each byte read |
+
+The counts cover all procedure bodies in that file, including calls inside callbacks. They exclude parameter declarations and the four cursor reads through `run.state`. The [Megaparsec helper](#a-number-determines-the-next-read) binds `size` with `<-` and accepts a number parser as an argument. A CoD author can now see the number and its use together, but still passes the session and diagnostic to successive operations.
+
+### Reuse for an operator rank
+
+[The operator reader][lexical-rank] uses the same helper with the decimal hint disabled. It saves the rank in a draft after reading the spelling. [Publication][lexical-publish] waits for the statement terminator.
+
+```cod
+    if (!decimal_then(run, input, issue, 18446744073709551615:UInt64, "rank", "rank overflow", false -> hint) (rank) => {
+        if (spelling(input, run, issue, row)) { (row.rank <- rank):void }
+    }) return;
+```
+
+This removes the [temporary rank variable][previous-rank] from the grammar. The [Megaparsec rule][rank-hs] binds the rank and spelling in consecutive statements. Both CoD applications receive `UInt64`. The count determines a subsequent read length. The rank is retained across a read whose syntax is independent of its value. This establishes reuse of one numeric operation. Passing an arbitrary parser result to a subsequent rule remains open.
+
+Changing only `(rank)` to `(rank:bool)` failed at `Reader.cod:196:111` with `here receiver type does not match the selected callback signature`. The diagnostic identified the callback but omitted the two types. The [departure test][lexical-departure] also checks that a thrown assertion leaves a pending assignment untouched and runs the enclosing cleanup once.
+
+### Starting an alternative
+
+A continuation needs a preceding success. A fresh alternative must be able to start after a failure. The [two-limit test][alternative] reduces the [payload policy choice][limit-policies] to the single byte `4`. The first alternative tries a maximum of three and rewinds on overflow. The second permits four and checks end of input. The Megaparsec expression `try number <|> larger` returns four.
+
+| How the CoD reader enters the larger policy | Observed cursor and result |
+| --- | --- |
+| Alone in a fresh run | Success at one |
+| Directly as the second alternative | Empty failure at zero |
+| After matching the empty string at the start of the second alternative | Success at one |
+| After calling `succeed(run)` at the start of the second alternative | Success at one |
+
+In the second row the alternative **does run**. The rewind restored the cursor and recorded an empty failure. The first `continue_with` in `decimal_then` sees that failure and skips the decimal. Matching an empty string establishes a new success without advancing. Conversely, in the [failed prefix test][lexical-departure], a missing opening bracket must suppress the number even when the next byte is a digit. Clearing failures unconditionally would break that rule.
+
+The [subsequent library][fresh-entry] adds `succeed(run)` for the last row. It sets the outcome to empty success and leaves the cursor, diagnostics, published state and hints alone. The [paired check][fresh-test] preserves the failed prefix case too. Authors can now mark the start of a fresh sequence without writing the session state directly. They still have to know when that extra step belongs there.
+
+### Reproducing the comparison
+
+Run the [driver][dependent-check] with the [checked booter][cod-booter] and a repository containing both [16e6c8e][review] and [ae03dd3][fresh-entry]. It stages the latter library privately for the two CoD controls. The outputs in table order are `99/0/1/1` for the scoped exit and `1/0/1/1` for alternative entry.
 
 ```sh
 bash papers/examples/dependent-rules/check.sh /path/to/cod-seed /path/to/cod-booter
 ```
 
-### How to judge a change
+For the complete grammars, set `examples` to the absolute path of this paper’s `papers/examples` directory. Run in a built `cod-seed` checkout at [aa19611][lexical-revision].
 
-Read the complete before and after versions of each production. Mark where the value becomes available, where a failed parse can try another branch, and where the result can outlive the run. Compare the named helpers, explicit output places and repeated arguments an author must supply at each use. Include any compensating work in imports, setup, ownership or failure handling. Report an additional typed use separately so that a convenience restricted to indexed byte spans receives credit for exactly that scope.
+```sh
+bash workloads/level-3/transfer-manifest/authoring/check.sh "$examples/dependent-rules"
+bash workloads/level-3/operator-declarations/check.sh "$examples/grammar-authoring"
+```
 
-The starting point is the existing [CoD parser contract][pcl]. Preserve the distinct outcomes for empty and consumed success and failure, the [separator diagnostics][separator-output], prior results on failure, and recovery into a later declaration. A proposal to change the language would need a separate design decision.
+The [manifest driver][lexical-tests] tests the local helper, public counting helper and typed callback. Each matched 15 statements, then 21 with the added alternative, then 21 after reordering. All three stages also matched the eight separator cases. The observer reads successful payload bytes after the parse region closes, with the source and result still alive. The [operator driver][rank-tests] matched 34 statements in each version and the ten additional conflict cases in both.
 
 ## Conclusion
 
 The two grammars were comparably local to edit when adding one alternative, changing an operator’s associativity or renaming a shared label. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
 
-**For the dependent rules we tested, CoD still requires more coordination than Megaparsec.** In the [counted input][counted] and [ordered alternatives][choices], the author still coordinates callbacks, output storage and publication. The [tooling recovery][tooling] case shows why some of that information matters. A change to a label can change the resulting tree. The reference probe shows how a wider rewind can conceal a committed failure. The [scoped exit experiment](#a-scoped-exit-can-skip-a-rewind) shows the converse risk. An outward return can suppress a requested rewind and turn a recoverable choice into a committed failure. The open question is how much authoring work a typed success callback can remove while preserving ordinary failure returns.
+**A typed callback removed both adapters for the counted payloads.** The rank reader reused it and dropped a temporary variable. CoD authors still coordinate the result storage, session, diagnostics and publication. The examples establish an improvement for a decimal followed by another action. They leave general parity with Megaparsec open.
+
+The [rewind](#a-scoped-exit-can-skip-a-rewind) and [alternative](#starting-an-alternative) tests give two distinct checks for future designs. A nested combinator must get a chance to inspect failure. A new alternative must also be able to start independently of the preceding failure. A reader can pass every successful payload example and still fail either check.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -596,3 +674,19 @@ The two grammars were comparably local to edit when adding one alternative, chan
 [rewind-number]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl/ByteStream.cod#L189-L235
 [rewind-attempt]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl/Choice.cod#L11-L28
 [rewind-choice]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl/Choice.cod#L213-L237
+[alternative]: examples/dependent-rules/Alternative.cod
+[rank-hs]: examples/grammar-authoring/Operators.hs#L46-L56
+[previous-rank]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/operator-declarations/Reader.cod#L188-L205
+[lexical-revision]: https://github.com/e-wrks/cod-seed/commit/aa19611c791516552bdeccfcec14bf29991a8a0b
+[lexical-helper]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/booter/library/pcl/ByteStream.cod#L287-L326
+[lexical-continue]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/booter/library/pcl/Choice.cod#L68-L77
+[lexical-frame]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/transfer-manifest/InlineFrame.cod
+[lexical-observe]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/transfer-manifest/authoring/Observe.cod#L53-L119
+[lexical-tests]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/transfer-manifest/authoring/check.sh
+[lexical-departure]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/transfer-manifest/CheckDependent.cod
+[lexical-rank]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/operator-declarations/Reader.cod#L166-L208
+[lexical-publish]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/operator-declarations/Reader.cod#L242-L264
+[limit-policies]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/transfer-manifest/CheckPayloadPolicies.cod#L14-L41
+[rank-tests]: https://github.com/e-wrks/cod-seed/blob/aa19611c791516552bdeccfcec14bf29991a8a0b/workloads/level-3/operator-declarations/check.sh
+[fresh-entry]: https://github.com/e-wrks/cod-seed/blob/ae03dd3819535086a71cdb45dd2d9ca8314c6a54/booter/library/pcl/Choice.cod#L50-L55
+[fresh-test]: https://github.com/e-wrks/cod-seed/blob/ae03dd3819535086a71cdb45dd2d9ca8314c6a54/workloads/level-3/transfer-manifest/CheckDependent.cod

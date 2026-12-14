@@ -7,7 +7,7 @@ import qualified Data.ByteString.Char8 as C
 import Reference (Declaration(..), Parser, Span(..), byte, declaration,
                   frameName, inlineFrame, lexeme, limitedDecimal, note)
 import System.Exit (die)
-import Text.Megaparsec (errorBundlePretty, errorOffset, getOffset, observing, runParser, try)
+import Text.Megaparsec (eof, errorBundlePretty, errorOffset, getOffset, observing, runParser, try)
 
 -- Place the fallback *inside* observing. An empty failure can reach it.
 -- An error that escapes the choice was committed, even if no payload exists.
@@ -60,3 +60,10 @@ main = do
         Left failure -> die (errorBundlePretty failure)
         Right (Just 0, 1) -> pure ()
         Right observed -> die ("unexpected rewind offsets " ++ show observed)
+
+    -- Reuse a larger policy as the second arm of the same choice.
+    let larger = limitedDecimal 4 "count" "large" <* eof
+    case runParser (try number <|> larger) "alternative" (C.pack "4") of
+        Left failure -> die (errorBundlePretty failure)
+        Right 4 -> pure ()
+        Right n -> die ("unexpected magnitude " ++ show n)
