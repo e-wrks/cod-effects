@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Follow-up](#passing-a-parsed-value-to-the-next-rule)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3, including the code that carries parse results, publishes a declaration and recovers from failure. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Passing a parsed value to the next rule remained more involved in CoD. The two byte-counting rules still needed separate named adapters and explicit output storage. These cases support a claim about the locality of particular edits. They leave a gap in the everyday work of composing dependent rules.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3, including the code that carries parse results, publishes a declaration and recovers from failure. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Passing a parsed value to the next rule remained more involved in CoD. The two byte-counting rules still needed separate named adapters and explicit output storage. These cases support a claim about the locality of particular edits. They leave a gap in the everyday work of composing dependent rules. A follow-up experiment shows how changing the scope of a single rewind can change which rule gets to use a parsed value.
 
 ## A declaration changes the next expression
 
@@ -424,11 +424,65 @@ Both tools located a bad use. Only the second diagnostic told the author which t
 
 The [final verification][verification] retained the existing 25 cost, 36 numeric and 20 manifest observations. The strict and mixed list checks also passed with the revised library. Six expression shapes at depths 8 and 100,000 each spanned 64,496 sampled native stack bytes under a 512 KiB limit. This covers the typed expression loop and its bounded callbacks. On the missing-close input at depth 100,000, the result region retained 12,000,176 bytes even though only the following declaration survived. Returning to an earlier input offset and reclaiming a failed tree are separate operations.
 
+## Passing a parsed value to the next rule
+
+**Follow-up in progress.** In the [round-two comparison][second-round], CoD still required two named adapters to read two kinds of counted payload. Can a grammar author express the dependency inside the production and keep the point of commitment visible?
+
+In `note leading 2 : x`, the parser reads a count of two, consumes the separator, then reads the bytes for a space and `x`. In `frame p [2]:a`, the same count leads to a short read. Understanding the first line requires following the value. Understanding the second also requires knowing whether the parser can still try a different rule.
+
+### What the author binds
+
+The [Megaparsec rule](#a-number-determines-the-next-read) contains `size <- number`, then `separator`, then a parser built with `count size`. The value of `size` is in scope for the last action. A failure in either earlier action prevents it from running. The author can change the number parser or the separator at a call site.
+
+The [CoD helper][counted-line] takes the upper bound and three labels. It chooses the decimal parser internally. The relevant sequence in that helper is
+
+```cod
+    ref size = make UInt64 { 0:UInt64 };
+    if (!read_bounded_decimal_with_hint(session, source, issue, size, maximum, length, overflow, length)) return false;
+    if (!continue_with(() => {{ separator() }}, session, issue)) return false;
+    val past <- 0:UInt64;
+    const val indexed <- try_line_past(source, lines, session.state.offset, past);
+    assert indexed;
+    val count <- size;
+    return continue_with(() => {{ take_bounded_bytes(session, source, issue, result, count, past, item):void }}, session, issue)
+```
+
+This code runs for both callers. Count it once as library work. The [two grammar adapters][corrected] still supply the separator, pass the session and diagnostic, and lend a place for the result. Those costs recur. A shorter spelling for this particular helper would leave open whether a different typed result can drive a different next operation.
+
+### A control for the scope of choice
+
+The [probe][dependent-probe] puts an observable fallback after the candidate parser. Megaparsec can reach it only after an empty failure. An error escaping that choice is therefore committed. The observer reads the cursor after the choice. It also reports the actual bytes of a successful payload.
+
+| Input | Rule under observation | Result |
+| --- | --- | --- |
+| `frame dispatch = notice` | Rewind only the name parser, then require `[` | Committed failure at 15 |
+| Same alias | Rewind the name and opening bracket together | Fallback at 0. The full declaration accepts the alias through byte 23 |
+| `frame bad [x] = notice` | Stop rewinding once the bracket is accepted | Committed failure at 11 |
+| `frame p [2]:a` | Same scope | Committed failure at 13 |
+| Either malformed frame | Extend the rewind over the whole inline frame | Fallback at 0 in both cases |
+| `note n 1:xy` | Observe the note, then independently observe the declaration | The note returns `x` at cursor 10. The declaration rejects the extra `y` at 10 |
+
+The last row distinguishes a result available to the next rule from a result ready for publication. Publishing a note as soon as its payload succeeded would make this malformed declaration visible. The two incorrect rewind scopes show why comparing only successful trees would miss a change in behavior.
+
+Run the [driver][dependent-check] with a local `cod-seed` repository containing [16e6c8e][review], Bash, Git, GNU patch, GHC and Megaparsec 9.8.3.
+
+```sh
+bash papers/examples/dependent-rules/check.sh /path/to/cod-seed
+```
+
+The driver takes a private archive, applies the same paired edit as the [manifest comparison][corrected] and exports the resulting Haskell rules to the observer. GHC 9.10.3 matched [15 expected observations][dependent-results]. These are reference observations. The new CoD API comparison is pending.
+
+### How to judge a change
+
+Read the complete before and after versions of each production. Mark where the value becomes available, where a failed parse can try another branch, and where the result can outlive the run. Compare the named helpers, explicit output places and repeated arguments an author must supply at each use. Include any compensating work in imports, setup, ownership or failure handling. Report an additional typed use separately so that a convenience restricted to indexed byte spans receives credit for exactly that scope.
+
+The starting point is the existing [CoD parser contract][pcl]. Preserve the distinct outcomes for empty and consumed success and failure, the [separator diagnostics][separator-output], prior results on failure, and recovery into a later declaration. A proposal to change the language would need a separate design decision.
+
 ## Conclusion
 
 The two grammars were comparably local to edit when adding one alternative, changing an operator’s associativity or renaming a shared label. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
 
-**For the dependent rules we tested, CoD still requires more coordination than Megaparsec.** In the [counted input][counted] and [ordered alternatives][choices], the author still coordinates callbacks, output storage and publication. The [tooling recovery][tooling] case shows why some of that information matters. A change to a label can change the resulting tree. A useful next experiment would keep the success path and the point of commitment together in one typed production, then use the same mechanism for a second result type. The separator and stale-label cases would expose a simplification that silently changed recovery.
+**For the dependent rules we tested, CoD still requires more coordination than Megaparsec.** In the [counted input][counted] and [ordered alternatives][choices], the author still coordinates callbacks, output storage and publication. The [tooling recovery][tooling] case shows why some of that information matters. A change to a label can change the resulting tree. The new reference probe shows that a wider rewind can conceal a committed failure even when valid payloads still parse. The next comparison asks whether CoD can keep that boundary clear while making typed values easier to pass between rules.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -510,3 +564,7 @@ The two grammars were comparably local to edit when adding one alternative, chan
 [reentry]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/authored-operators/CheckPublicExit.cod
 [list-policy]: https://github.com/e-wrks/cod-seed/commit/92c6484088efb4e25dcff167aa5f610d2c8665f1
 [pcl-library]: https://github.com/e-wrks/cod-seed/tree/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl
+[second-round]: https://github.com/e-wrks/cod-effects/blob/7b116cb2fb88472da222b8a8ba8c426cb5b2f5db/papers/AuthoringComposableParsers.md#where-the-authoring-work-remains
+[dependent-probe]: examples/dependent-rules/Probe.hs
+[dependent-check]: examples/dependent-rules/check.sh
+[dependent-results]: examples/dependent-rules/probe.expected
