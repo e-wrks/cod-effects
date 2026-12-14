@@ -8,7 +8,7 @@ Working paper · 14 December 2026 · [Research question and evidence](https://gi
 
 Can grammar authors compose recursive rules in CoD while the library bounds the native control stack and approaches the cost of handwritten parsing? We study three decisions together. Which calls can retire immediately? Where does unfinished work live? Which parts of a grammar can the implementation specialize without changing observable behavior?
 
-We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. We give conditions for a stack bound when a library loop stores those obligations explicitly. Two versions kept their respective sampled native spans constant from 8 to 100,000 nested calls, including recovery from a missing close. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification than the first loop on five of the six inputs. The second loop reduced storage for groups and left folds. On 1,000 nested calls, its median verified time was 7.95 ms, between recursive CoD at 14.30 ms and a restricted handwritten reader at 3.98 ms. A prefix experiment shows why specializing the grammar must preserve commitment and diagnostic position together.
+We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. We give conditions for a stack bound when a library loop stores those obligations explicitly. Two versions kept their respective sampled native spans constant from 8 to 100,000 nested calls, including recovery from a missing close. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification than the first loop on five of the six inputs. The second loop reduced storage for groups and left folds. On 1,000 nested calls, its median verified time was 7.95 ms, between recursive CoD at 14.30 ms and a restricted handwritten reader at 3.98 ms. Prefix sharing can change commitment and diagnostic position. Even with exact operator matching, reordering a fixed vocabulary reversed the timing advantage of a first-byte index.
 
 ## Where recursion costs space
 
@@ -260,7 +260,39 @@ The [150 raw batches](examples/ParsingComparison.csv) preserve the run order and
 
 [Willis, Wu and Pickering (2020)](https://doi.org/10.1145/3409002) use static parser structure and staging to specialize selective parsers. [Yallop, Xie and Krishnaswami (2023)](https://arxiv.org/abs/2304.05276) study fused lexing for deterministic parsing. Our question is which transformations survive the combination of runtime vocabulary, observable commitment, typed actions, recovery and separately loaded grammar data.
 
-For example, specialize recognition of a contiguous operator spelling while leaving its meaning and binding threshold in the selected runtime table. Test the same compiled code with flipped ranks and a longer spelling that shares a prefix. If the implementation specializes a particular table, account for preparing and invalidating that specialization. For counted input the byte count is available only after parsing the head. Compare a direct bounded scan with a general repetition while preserving the failure position on a short payload.
+### When does a first-byte index pay?
+
+The [operator experiment][dispatch] gives one compiled reader a different vocabulary each time it starts. The grammar has already delimited the token. The reader must return the original row for an exact spelling or the row count for a miss. The [index][routes] places rows with the same first byte in a linked list in declaration order. It still tests length and bytes. A prepared view requires frozen spellings and rows. Changing the vocabulary requires a new index.
+
+The [driver][probes] repeats four lookups 50,000 times per batch. The tokens are `<+>`, `<+>>`, the unknown `<+>>>` and `*`. The three-row vocabulary gives rows 0, 1, 3 and 2. We then reversed the three declarations and added 29 spellings before them. Those spellings begin with either `!` or `<` followed by one to 29 plus signs. We also moved the 29 extra rows to the end, keeping each set of spellings and its first-byte frequencies unchanged. We checked the four results individually for both lookup methods. With the extra rows first they were 31, 30, 32 and 29. With those rows last they were 2, 1, 32 and 0.
+
+The table reports the repeat experiment on the same Linux host and checked compiler. Each of five processes built both views, then ran a linear, indexed, indexed and linear batch. The two times per method were averaged within a process. Cells give the median and range across processes, in milliseconds per 200,000 lookups. The [raw data](examples/ParsingDispatch.csv) also preserve the initial three configurations and the setup measurements.
+
+| Vocabulary | Linear, ms | Indexed, ms |
+| --- | ---: | ---: |
+| Three original rows | 37.36 (35.29–40.54) | 44.04 (39.46–46.84) |
+| 29 extra rows starting with `!` first | 178.89 (175.12–194.12) | 40.18 (39.93–54.73) |
+| 29 extra rows starting with `!` last | 72.99 (72.13–73.31) | 40.54 (39.69–45.72) |
+| 29 extra rows starting with `<` first | 184.70 (178.97–189.90) | 168.35 (167.33–185.50) |
+| 29 extra rows starting with `<` last | 74.55 (72.99–77.24) | 86.51 (84.42–88.36) |
+
+**Row order can reverse the result.** With the extra `<` rows last, linear lookup reaches the three hits in six row visits altogether. The miss still scans all 32 rows. The index needs four visits for the hits and 31 for the miss. Moving those same extra rows to the front raises the linear total from 38 to 125 visits per four probes and the indexed total from 35 to 93. A threshold based only on table size or first-byte frequencies would miss this distinction.
+
+The index added `8 × (256 + row count)` bytes of route payload, or 2,072 and 2,304 bytes. Median setup across the five configurations ranged from 1.26 to 2.22 µs for the linear view and 3.45 to 7.76 µs for the indexed view, after shared validation. The numeric driver passed 36 observations with both views and the single-byte grammar passed 25 with the index. The timed batches exclude scanning, parsing and diagnostics. These measurements support keeping linear lookup as the default for the small vocabularies.
+
+Run [`dispatch.sh`][dispatch-script] at the [research tag][dispatch-tag] for the first three configurations in the CSV. To repeat the reordered controls, append these commands to a copy of the script beside the original. The expected values use the driver's weighted sum of the four rows.
+
+```sh
+{ tail -n 3 shared.operators && head -n 29 shared.operators; } > reordered
+mv reordered shared.operators
+sample overlap_last 3212
+sed -i '1,3!s/decimal </decimal !/' shared.operators
+sample distinct_last 3212
+```
+
+### Other opportunities
+
+For counted input the byte count is available only after parsing the head. Compare a direct bounded scan with a general repetition while preserving the failure position on a short payload.
 
 Use one typed grammar to compare a direct implementation, a prebuilt reader executing a grammar graph and a variant that specializes selected operations. Reject a graph connecting a name result to an expression input without a conversion before any action runs. Exercise one grammar twice with independent output owners. Release the first result and read the second. This tests the [packaged grammar design][image] independently of work on the production compiler.
 
@@ -271,7 +303,7 @@ Use one typed grammar to compare a direct implementation, a prebuilt reader exec
 | Tagged recursive library | Which input shapes grow sampled stack, and what does a grammar author write today? | Measured above |
 | Terminal transfers alone | How much does retiring a forwarding call save? | [Matched wrappers](#what-does-one-tail-transfer-save) still grow with nesting |
 | Explicit pending operations | Where does unfinished work live on success and failure? | [Two loops and two storage controls](#which-storage-can-the-parser-reuse) measured on six input shapes |
-| Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | Proposed |
+| Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | [First-byte lookup measured](#when-does-a-first-byte-index-pay). Reader and counted input remain open |
 | Integrated candidate | Can users write the three grammars with the chosen public library and retain the observed behavior and cost improvements? | Open |
 
 For each material change, retain a reproducible revision, inputs, build flags, raw observations and remaining counterexamples. Record a losing variant alongside the case that ruled it out. A research tag in `cod-seed` is useful when the comparison changes. The [tracking issue][issue] connects those revisions to this paper.
@@ -285,7 +317,7 @@ For each material change, retain a reproducible revision, inputs, build flags, r
 
 On the measured CoD implementation, associativity changes the amount of suspended work enough to reverse the ordering suggested by regional allocation volume. The prefix experiment shows another constraint on reducing that work. A transformation that restores branch selection can still change the error seen by a recovery handler. We therefore need independent evidence for stack usage, storage and observable parsing behavior.
 
-A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The library can manage typed operands for both expression grammars. A left fold benefits from slot reuse, while a nested group benefits from skipping expectations at a private delimiter. Both changes depend on what remains observable to the caller. Recovery still retains abandoned work. The handwritten example gives up runtime configuration and detailed diagnostics. Closing its timing gap while retaining those features and testing all three grammars remain open problems.
+A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The library can manage typed operands for both expression grammars. A left fold benefits from slot reuse, while a nested group benefits from skipping expectations at a private delimiter. Both changes depend on what remains observable to the caller. Recovery still retains abandoned work. The handwritten example gives up runtime configuration and detailed diagnostics. The operator trial shows that a lookup optimization depends on which rows the grammar actually reaches. Closing the timing gap while retaining runtime configuration and testing all three grammars remain open problems.
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [tag]: https://github.com/e-wrks/cod-seed/tree/pcl/megaparsec-9.8.3-baseline
@@ -329,3 +361,8 @@ A forwarding procedure can retire even while its caller still owes a reduction. 
 [slot]: https://github.com/e-wrks/cod-seed/blob/164f1dfda9939106154f83a0fbb7552113a10e3f/booter/library/pcl/Expressions.cod#L787-L832
 [fixed]: https://github.com/e-wrks/cod-seed/blob/c30e0889e55ee44606af5272c980af7b40ed617d/workloads/level-3/fixity-expressions/FixedFormula.cod
 [rotated]: https://github.com/e-wrks/cod-seed/blob/c30e0889e55ee44606af5272c980af7b40ed617d/workloads/level-3/fixity-expressions/README.md#depth-and-repeated-parsing
+[dispatch-tag]: https://github.com/e-wrks/cod-seed/tree/pcl/dispatch-trial
+[dispatch]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/workloads/level-3/authored-operators/README.md#prepared-lookup-experiment
+[dispatch-script]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/workloads/level-3/authored-operators/dispatch.sh
+[probes]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/workloads/level-3/authored-operators/CompareDispatch.cod
+[routes]: https://github.com/e-wrks/cod-seed/blob/b63679faf94ec59c9b287f00449704ab589de478/booter/library/pcl/Fixities.cod#L65-L106
