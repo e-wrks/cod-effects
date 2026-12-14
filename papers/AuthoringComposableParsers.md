@@ -4,7 +4,7 @@ Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtu
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We use a language in which a declaration changes the interpretation of later expressions in the same source file. The author must make the point of publication clear, use the active precedence and associativity inside recursive terms, and recover from errors without changing earlier bindings. A runnable Megaparsec 9.8.3 reference and a small extension define the comparison. A separate paired experiment shows that a recursive list policy can move into its calling production after a change to the CoD library. The same-file CoD implementation and the assessment of authoring parity are open.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compare a public CoD parser with Megaparsec 9.8.3 on a language where a declaration changes how later expressions group. Both readers matched 34 statements before and after an extension. Each author added one production and changed one choice. A difference emerged in error reporting. The Haskell reader’s recursive rule retains the two operators that disagree. The CoD library reports the second, leaving the grammar author to reconstruct the first. A separate experiment puts the choice of a recursive list policy in the calling production. The broader comparison of authoring effort remains open.
 
 ## A declaration changes the next expression
 
@@ -104,21 +104,111 @@ inherit ops = do
 
 The expression parser, table publication, recovery and AST types stay unchanged. In the [extension fixture][edit-input], `operatorlater(a)` remains a call and `operator (<+>) junk` leaves the original binding intact. Before the extension, `operator` can start an ordinary call. Its bad argument exposes the expected set of a term and a closing parenthesis. After the extension, the declaration keyword commits to a different production. Compare the [original][before] and [revised][after] errors as well as the unchanged trees.
 
-## What the CoD implementation needs to show
+## What the CoD author writes with the existing library
 
-The [existing numeric client][numeric] already reads an operator vocabulary from a separate file, validates it and then parses formulas. Its [term and expression code][terms] uses typed results. The [library][loop] handles precedence and pending work. The [call grammar][builder] also constructs groups and argument lists. Those are useful starting points. Neither the separate vocabulary file nor switching between preconfigured tables tests a declaration encountered between two expressions.
+The [numeric client][numeric] reads its vocabulary from a separate file. Its [expression code][terms] gives one table to the library. The [same-file reader][reader] can still use that interface. It builds a view of the accepted declarations at the start of each statement. The table’s visible length is `file.count`. While an expression runs, the [scanner and constructors][cod-expression] see that exact view, including in nested arguments. Each binary node records where its operator was written and which declaration it used.
 
-| Question for the reader of the code | Megaparsec evidence | Evidence to show in the CoD version |
+### Who commits the change?
+
+Both authors postpone publication until the statement succeeds. Megaparsec passes a new map to the next invocation of `rows`. In CoD, [`declaration`][cod-declaration] writes a candidate into a draft row. The enclosing production checks for the line boundary, writes the fixity into the next slot and advances the count. For `infixl 9 (%%) junk`, the production returns at `junk` before it writes the slot or changes the count. The expression branch delegates its terminator check to `expression_line`.
+
+<details>
+<summary>Complete CoD statement, recovery and file productions</summary>
+
+```cod
+proc statement(ref file:File in N, ref input:const SourceBytes in S, ref lines:const SourceLines in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref row:Row in N) -> void
+    where {owner N, const owner S, owner P} {
+    spaces(input, run);
+    val past <- 0:UInt64;
+    const val indexed <- try_line_past(input, lines, run.state.offset, past);
+    assert indexed;
+    const ref table = infix_table(file.bytes, file.rows, file.count);
+    ordered_choice(
+        () => {{ declaration(table, input, run, issue, row) }},
+        () => {{ parsed(table, input, run, issue, row, past) }},
+        run, issue);
+    if (run.outcome != (ConsumedSuccess:ParseOutcome)) return;
+    if (row.kind != (Parsed:Kind)) {
+        if (run.state.offset != past) {
+            reject_token(run, input, issue, 1:UInt64, Label:Expectation, "end of statement");
+            run.outcome <- ConsumedFailure:ParseOutcome;
+            return
+        };
+        if (past < input.size) { run.move_cursor(past + 1:UInt64) }
+    };
+    if (row.kind == (Define:Kind)) {
+        const ref rows = file.rows;
+        val index <- file.count;
+        rows[index].first <- row.first;
+        rows[index].past <- row.past;
+        rows[index].rank <- row.rank;
+        rows[index].associativity <- row.direction;
+        (file.count <- file.count + 1:UInt64):void
+    };
+    run.state.published <- run.state.published + 1:UInt64
+}
+
+proc line(ref file:File in N, ref input:const SourceBytes in S, ref lines:const SourceLines in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P) -> void where {owner N, const owner S, owner P} {
+    const ref row = new_row(file);
+    val before <- run.state.registered;
+    with_line_recovery(() => {{ statement(file, input, lines, run, issue, row) }}, input, lines, run, issue);
+    if (run.state.registered != before &&
+        row.kind != (Unknown:Kind) && row.kind != (Conflict:Kind) && row.kind != (Ambiguous:Kind)) {
+        row.kind <- Syntax:Kind;
+        (row.first <- issue.offset):void
+    };
+    append_row(file, row)
+}
+
+proc read_file(ref file:File in N, ref input:const SourceBytes in S, ref lines:const SourceLines in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P) -> void where {owner N, const owner S, owner P} {
+    repeat_to_end(() => {{ line(file, input, lines, run, issue) }}, input, run, issue)
+}
+```
+
+</details>
+
+The [driver][cod-run] allocates spelling bytes, fixity rows and trees in a result region. A separate parse region owns the session and diagnostics. The driver reads the diagnostics before closing the parse region, then traverses the rows and trees while the source revision remains open. Failed drafts can occupy space until the result region closes. Rolling back the visible table only requires leaving `file.count` unchanged.
+
+### Adding one alternative
+
+| Author’s task | [Megaparsec diff][edit] | [CoD diff][cod-edit] |
 | --- | --- | --- |
-| When does a new spelling take effect? | `Define` becomes visible after `end` | Show the whole statement and recovery production, including the actual publication point |
-| What decides the next parser? | The current map and the preceding operator determine the right operand | Show how the scanner, lookup and term parser use the current vocabulary, including in nested calls |
-| Who owns a failed branch’s work? | Only a successful row changes the map | Identify tentative storage, surviving trees and diagnostics, including source and run lifetimes |
-| How local is an extension? | One production plus a branch in `statement` | Include every changed rule, helper, import, type and caller in the before/after comparison |
-| Can a second author understand a failure? | The fixtures separate declaration conflicts, unknown symbols and ambiguous grouping | Show the diagnostic sites and the effect on later declarations, then compare a mismatched rule result at authoring time |
+| Recognize `operator (<+>)` | Add `inherit` using the current map and the existing token parsers | Add `inherit` using the current table and the existing `spelling` production |
+| Insert the alternative | Put `inherit ops` between two uses of `<\|>` in `statement` | Nest a second `ordered_choice` in the expression branch of `statement` and pass the session and diagnostic again |
+| Keep the original definition | Return `Reuse sym old` | Write `Reuse` and the two endpoints of the original spelling into the draft |
 
-Present the complete ordinary CoD productions beside the Haskell ones. Judge how easily an author can follow the successful path, see the scope of choice and commitment, and change one rule without coordinating distant edits. Separate one-time reusable machinery, per-grammar configuration, per-production plumbing and the test harness. Give counts of affected definitions and explain the important differences. A compact call that hides application-specific control in a helper still costs the author that helper.
+The new CoD production names three owner roles. The table and draft belong to `N`, the source bytes to `S` and the parse session and diagnostic to `P`. Both edits leave the tree types, imports, expression rule, publication, recovery and driver unchanged.
 
-Run the comparison with the existing public API first where practical. If a library change helps, retain the earlier source or the smallest concrete obstacle and show what became simpler. The design leaves representation and scheduling open. Preserve the [existing parser guarantees][pcl], including consumption, hints, rollback, result lifetime and recovery. Reuse the existing depth and client controls for any shared path that changes. A refusal of storage must not be interpreted as a grammar alternative.
+```cod
+proc inherit(ref table:const InfixTable in N, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref row:Row in N) -> void
+    where {owner N, const owner S, owner P} {
+    if (!match_keyword(lower, run, input, issue, "operator")) return;
+    if (!spelling(input, run, issue, row)) return;
+    val index <- table.infix_at(input, row.first, row.past);
+    if (index == table.count) { reject(row, Unknown:Kind, run, issue); return };
+    row.kind <- Reuse:Kind;
+    row.original <- table.rows[index].first;
+    row.end <- table.rows[index].past
+}
+```
+
+### A diagnostic that requires another walk
+
+Consider the third line in the [additional input][ties].
+
+```text
+infix 7 (<=>)
+infixr 8 (**)
+a <=> f(b <=> c) ** d <=> e
+```
+
+The last `<=>` at byte 50 conflicts with the occurrence at byte 30. The declaration at byte 9 explains the rule. The closer occurrence inside `f` belongs to another expression. The higher precedence of `**` makes `f(b <=> c) ** d` the right operand of the first `<=>` on that line.
+
+The Haskell rule passes the earlier token to `climb`, so `Clash` can return it directly. The CoD [expression loop][loop] reports the offending span. To recover the earlier one, the baseline author wrote [a backward scan][cod-conflict] that skips balanced parentheses and tighter operators. This works in the reduced alphabet. Quoted text containing parentheses would complicate the scan. A useful library improvement would give the grammar both occurrences at the point of conflict and preserve the expected items used by existing callers.
 
 ## Running and inspecting the comparison
 
@@ -141,13 +231,13 @@ The [expected output][expected] has one row per statement in source order. `<+>@
 | Failed publication | Trailing junk fails at byte 255. `%%` is unknown at 262 and becomes usable after its definition at 277 |
 | Fresh file and mixed directions | `<+>` is unknown again, then groups right. An equal-rank left operator conflicts at byte 58. Parentheses resolve it |
 
-On GHC 9.10.3 both versions matched all 34 statements each. To compare the two CoD implementations, pass their executable paths in order. Each receives one or two filenames and writes the normalized rows to standard output.
+The [baseline check][cod-check] in `cod-seed` builds the CoD reader before and after the edit and passes both paths to the driver. Each receives one or two filenames and writes the normalized rows to standard output.
 
 ```sh
 bash papers/examples/grammar-authoring/compare.sh /path/to/cod-before /path/to/cod-after
 ```
 
-The CoD comparison for this workload is pending. The Haskell run establishes a reference and a reviewable edit. It does not measure stack behavior, throughput or the quality of a future public API.
+We used GHC 9.10.3 with Megaparsec 9.8.3 and the [checked booter at 18d11f6][cod-booter] with the library in [119ffe1][cod-check]. All four builds matched 34 statements each. Both CoD builds also matched the [six additional rows][ties-expected] including the two conflict sites, a nested unknown operator and recovery into `ok()`. The [trace formatter][formatter] takes spelling slices from the source and renders the closing-parenthesis label as the reference literal. The comparisons establish agreement on these normalized observations. They leave diagnostic wording, stack behavior and throughput outside the measurement.
 
 ## A separate paired comparison of recursive lists
 
@@ -191,7 +281,7 @@ bash papers/examples/grammar-authoring/lists.sh /path/to/cod-seed
 
 ## Conclusion
 
-A source-defined operator is a useful test of grammar composition because it changes the next production and makes a late failure observable in a later line. The reference makes the publication decision local and accepts a new declaration form without changing the expression parser. The paired list trial shows a narrower improvement in CoD once a grammar can select list policy. Whether CoD can offer comparable locality across declarations, dependent sequences, alternative result types and tooling recovery remains open. The [counted input][counted], [ordered alternatives][choices] and [tooling caller][tooling] remain part of that assessment.
+The existing public CoD library lets a grammar author make vocabulary changes visible at one point and extend the grammar as locally as the Megaparsec author in this example. Counting changed definitions alone misses two costs. The CoD edit repeats the session and diagnostic at a nested choice, and the baseline grammar reconstructs information the expression loop already had when it rejected a chain. The next comparison asks which of those costs the library can remove while preserving commitment, diagnostics and result lifetimes. The separate list trial shows how one policy moved back to the calling production. Authoring parity across [counted input][counted], [ordered alternatives][choices] and [tooling recovery][tooling] remains open.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -233,3 +323,14 @@ A source-defined operator is a useful test of grammar composition because it cha
 [live]: examples/grammar-authoring/live.input
 [fresh]: examples/grammar-authoring/fresh.input
 [expected]: examples/grammar-authoring/operators.expected
+[reader]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/Reader.cod
+[cod-expression]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/Reader.cod#L118-L165
+[cod-declaration]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/Reader.cod#L167-L212
+[cod-run]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/Reader.cod#L418-L442
+[cod-edit]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/inherit.diff
+[cod-conflict]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/Reader.cod#L214-L257
+[ties]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/ties.input
+[ties-expected]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/ties.expected
+[cod-check]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/README.md
+[formatter]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/render.py
+[cod-booter]: https://github.com/e-wrks/cod-seed/commit/18d11f69fe7e09eb06ce5007e0692960e7a3b0c9
