@@ -1,0 +1,34 @@
+--- a/workloads/level-3/fixity-expressions/CostAtom.cod
++++ b/workloads/level-3/fixity-expressions/CostAtom.cod
+@@ -1,3 +1,4 @@
+-using "pcl" { ByteSpan, Diagnostic, ExpressionStep, OptionalMatch, ParseSession, ResultSlot, SourceBytes };
++using "pcl" { ByteSpan, Diagnostic, ExpressionStep, open_call, OptionalMatch, ParseSession, ResultSlot, SourceBytes };
++using "std:text-storage" utf8_byte;
+ using "./Expressions.cod" { Expr, name_node };
+ using "./CostGrammar.cod" CostRule;
+@@ -18,6 +19,6 @@
+     if (opener == (Absent:OptionalMatch)) { name_node(output, head.first, head.past) };
+     if (opener == (Present:OptionalMatch)) {
+-        step.name_past <- head.past;
+-        (step.call <- true):void
++        val allow_trailing <- input[head.first] != utf8_byte("s", 0:UInt64);
++        open_call(step, head.past, allow_trailing)
+     }
+ }
+--- a/workloads/level-3/fixity-expressions/Reference.hs
++++ b/workloads/level-3/fixity-expressions/Reference.hs
+@@ -24,5 +24,5 @@
+     ( ErrorItem (..), ParseError (..), ParsecT, bundleErrors, eof, errorBundlePretty, getInput, getOffset
+     , hidden, label, lookAhead, manyTill, notFollowedBy, parseError, registerParseError, runParser, runParserT
+-    , optional, satisfy, sepBy, single, takeWhile1P, takeWhileP, try, withRecovery
++    , optional, satisfy, sepBy, sepEndBy, single, takeWhile1P, takeWhileP, try, withRecovery
+     )
+ import Text.Megaparsec.Byte (string)
+@@ -154,5 +154,6 @@
+     call first nameSpan name = do
+         void (lexeme (byte '('))
+-        arguments <- expr `sepBy` lexeme (byte ',')
++        let items = if Bytes.head name == 's' then sepBy else sepEndBy
++        arguments <- items expr (lexeme (byte ','))
+         void (label "closing parenthesis" (byte ')'))
+         past <- getOffset

@@ -1,0 +1,6 @@
+x <+> y
+infixr 6 (<+>)
+x <+> y <+> z
+infixl 6 (*)
+x <+> y * z
+(x <+> y) * z

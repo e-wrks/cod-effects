@@ -1,0 +1,22 @@
+a <+> b
+infixl 6 (<+>)
+a <+> b <+> c
+infixr 8 (**)
+f(g(a <+> b ** c ** d), (x <+> y) ** z)
+a <+>> b
+infixr 5 (<+>>)
+a <+>> b <+> c <+>> d
+infixl 6 (<+>)
+infixr 6 (<+>)
+infixl 3 (<+>)
+a <+> b <+> c
+infix 7 (<=>)
+a <=> b <=> c
+a <=> (b <=> c)
+infixl 9 (%%) junk
+x %% y
+infixl 9 (%%)
+x %% y
+infixlater(a)
+f(a <+> )
+g(z)
