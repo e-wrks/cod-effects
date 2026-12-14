@@ -6,9 +6,9 @@ Working paper · 14 December 2026 · [Research question and evidence](https://gi
 
 ## Abstract
 
-Can grammar authors compose recursive rules in CoD while the library bounds the native control stack and approaches the cost of handwritten parsing? We study three decisions together. Which calls can retire immediately? Where does unfinished work live? Which parts of a grammar can the implementation specialize without changing observable behavior?
+Can a CoD parser library bound the native control stack for recursive expressions while preserving the behavior of composed rules? A tail transfer can retire a forwarding call. A parser still needs to remember each pending delimiter or reduction. We move those obligations into reusable, typed storage and let grammar authors supply synchronous constructors. The stack bound depends on the behavior of those constructors and the surrounding rules. Even sharing a prefix between alternatives can change commitment or the reported error.
 
-We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. We give conditions for a stack bound when a library loop stores those obligations explicitly. Two versions kept their respective sampled native spans constant from 8 to 100,000 nested calls, including recovery from a missing close. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification than the first loop on five of the six inputs. The second loop reduced storage for groups and left folds. On 1,000 nested calls, its median verified time was 7.95 ms, between recursive CoD at 14.30 ms and a restricted handwritten reader at 3.98 ms. Prefix sharing can change commitment and diagnostic position. Even with exact operator matching, reordering a fixed vocabulary reversed the timing advantage of a first-byte index. A prebuilt reader accepted changes to a typed grammar within a fixed set of operations.
+Two expression grammars use the resulting loop. On six input shapes, including recovery, the final CoD driver sampled the same 62,592-byte native stack span from 8 to 100,000 operations. At 100,000 its process used less peak resident memory than compiled Megaparsec 9.8.3 on every shape. On a missing delimiter the result region still retained 12 MB even though only one name survived. In a separate timing comparison at 1,000 operations, Megaparsec and a restricted handwritten CoD parser both had lower median times than the loop on all six shapes. We identify where specialization avoids work and where it changes what the caller can observe.
 
 ## Where recursion costs space
 
@@ -342,28 +342,67 @@ Preparation covers 24 processes per variant. It includes graph file access, vali
 
 At [2ed3902][reader], run `reader/check.sh` from `workloads/level-3/fixity-expressions`. Run `STACK_KIB=512 REPEATS=3 ./depth.sh reader 8 64 1000 100000` and repeat with `current` for the direct client.
 
-## Evidence needed for a production choice
+## What the grammar author still controls
 
-| Experiment | What it can decide | Status |
+The [evaluated library][evaluation] keeps the expression loop and ordinary recursive combinators available side by side. The [three clients][authoring] retained the 25, 36 and 20 observations described [above](#replaying-the-three-grammars). The depth and comparative timing experiments use the expression grammar with named calls. The numeric and manifest tests check different features.
+
+| Author's change | What the library handles | What the grammar still supplies |
 | --- | --- | --- |
-| Tagged recursive library | Which input shapes grow sampled stack, and what does a grammar author write today? | Measured above |
-| Terminal transfers alone | How much does retiring a forwarding call save? | [Matched wrappers](#what-does-one-tail-transfer-save) still grow with nesting |
-| Explicit pending operations | Where does unfinished work live on success and failure? | [Two loops and two storage controls](#which-storage-can-the-parser-reuse) measured on six input shapes |
-| Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | [Operator lookup](#when-does-a-first-byte-index-pay), [counted payloads](#a-byte-count-can-replace-a-loop) and a [closed reader](#what-can-a-prebuilt-reader-change) measured. Broader specialization remains open |
-| Integrated candidate | Can users write the three grammars with the chosen public library and retain the observed behavior and cost improvements? | Open |
+| Read a new operator table at run time | Precedence, associativity, conflicts and pending operands | A scanner for the full spelling and a meaning for the selected row |
+| Accept named calls as well as plain names | Delimiters, argument order and resuming the enclosing expression | An opener decision, list construction and a way to publish the completed call |
+| Recover at a line boundary | Checkpoint, rollback and registration of the original issue | The boundary and recovery policy, including whether to insert a missing node |
 
-For each material change, retain a reproducible revision, inputs, build flags, raw observations and remaining counterexamples. Record a losing variant alongside the case that ruled it out. A research tag in `cod-seed` is useful when the comparison changes. The [tracking issue][issue] connects those revisions to this paper.
+Megaparsec lets the author recur into a parser and return a value directly. The CoD clients pass a session, operator span, diagnostic state and result slot explicitly. Each live expression invocation starts with its own empty `ExpressionDrafts`. The numeric client uses `expression_line` for a complete line. The client with calls uses `expression_phrase` to expose the expected tokens to tooling or finish the line internally. Both leave control of storage and publication visible. A counted payload still uses ordinary sequential composition because its length comes from an earlier result.
 
-1. **Match the work.** Compare the tagged version, candidate, optimized Megaparsec and a handwritten CoD control on identical inputs. Check normalized trees, child order, byte spans, outcome, state and errors before timing. Force equivalent results in Haskell. Report recognition-only runs separately from complete tree construction and recovery.
-2. **Vary shape and failure.** Grow sibling lists, nested groups and calls, and both operator chains independently. Target 100,000 levels where budgets permit. Omit the final close, then supply a valid declaration. Check every retained edge iteratively after releasing run storage. Test common prefixes, malformed UTF-8 and repeated errors. Exhausting workspace must report incomplete processing without trying another grammar branch.
-3. **Measure the whole cost.** Separate grammar construction, validation, specialization and input indexing from repeated parsing. Record throughput, latency distributions, peak live memory, cumulative allocation, reserved capacity, maximum pending depth and AST bytes. Measure native and runtime-managed stacks separately. Report machine, versions, flags, stack budgets, sample counts and dispersion. Exclude printing and process startup from steady-state timing. Measure fresh launches separately.
-4. **Decide before production parser development.** Review the authoring interface, implemented execution strategy, failure behavior and reproducible comparisons on the actual library clients before starting the `e-wrks/cod` parser. The objective is to outperform Megaparsec on comparable work while retaining the agreed behavior. Report where each candidate wins, loses or cannot express a rule. A faster restricted parser earns a claim only for its supported cases.
+An [open-expression test][reentry] makes that distinction observable. On `1 <+> 2 * 3` followed by LF, each binary constructor first parses the same input with fresh state. The outer constructor sees an empty expectation set on the first reduction and saves a single `*` on the second. At byte 11, the caller sees `<+>` followed by `*` and can still read the saved singleton after the grammar region closes. Finishing the line gives 16. A reusable global scratch slot could corrupt the outer observation. This test exercises one level of reentry. Arbitrarily deep recursion inside a hook falls outside the [stack argument](#a-candidate-execution-model).
+
+## What bounded stack costs in memory
+
+We used the [tagged evaluation][evaluation-tag] and the [extended driver][resources] on the same Linux x86-64 host. The first six columns describe the direct CoD loop with 64-bit regional links at 100,000 operations. Pending depth counts unfinished levels above the root, inferred from the shape. `P` and `N` are used bytes in the run and result regions. Payload estimates count just the reachable expression and its argument lists. The last two columns give process peak resident memory in KiB, first in the full experiment and then in an independent repeat.
+
+| Input | Pending | P bytes | N bytes | Payload bytes | Requested bytes | CoD KiB | Megaparsec KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nested calls | 100,000 | 28,800,552 | 12,000,160 | 7,200,048 | 38,000,647 | 41,676 / 42,004 | 287,124 / 287,180 |
+| Groups | 100,000 | 9,600,528 | 4,800,160 | 4,800,048 | 14,400,623 | 16,148 / 16,164 | 136,516 / 136,608 |
+| Sibling arguments | 1 | 32,000,840 | 6,400,280 | 6,400,120 | 34,701,027 | 39,452 / 39,788 | 100,708 / 100,748 |
+| Additions | 1 | 22,400,504 | 9,600,192 | 9,600,048 | 29,700,645 | 33,372 / 33,268 | 101,756 / 101,764 |
+| Powers | 100,000 | 20,000,528 | 12,800,160 | 9,600,048 | 31,900,623 | 34,064 / 34,040 | 115,016 / 115,036 |
+| Missing outer close and recovery | 100,000 | 28,801,152 | 12,000,176 | 48 | 38,001,242 | 42,088 / 41,812 | 299,380 / 299,392 |
+
+The contrast between additions and powers isolates a cost of waiting. Both trees have 200,001 expression nodes. The right-associative chain retains 3,199,968 more bytes in `N`. A flat argument list has only one unfinished call but uses more `P` space than nested calls. Expectations and other temporary work accumulate there. A missing close leaves only `y` from the next declaration reachable. Withholding a failed root protects the published result while the abandoned tree occupies space until release.
+
+The [payload estimate][payload] uses 48 bytes per expression, 16 per argument and 8 per list head, excluding file and declaration roots. For example, each nested call adds one expression, one list head and one argument to the innermost name. The [CoD observer][region-observer] samples stack addresses and sums requests at intercepted reservations during the first parse. Padding, capacity and other allocation paths affect the extents. For nested calls the grammar, run and result capacities were 4,096, 28,803,072 and 12,001,280 bytes respectively. Preparing the reader raised grammar use from 256 to 648 bytes within the same capacity.
+
+The CoD and GHC drivers read Linux `VmHWM` after three verified parses. This process measure includes runtime and input costs. On nested calls the [GHC driver][runtime-observer] also observed 116,340,432 live bytes at a collection, a runtime memory peak of 288,358,400 bytes and 8,649,731,504 bytes allocated across the batch. Only the process measure has the same scope on both sides. The working sets of the live trees alone cannot be compared from these counters.
+
+### Reproducing the resource comparison
+
+[CoD observations](examples/ParsingRegions.csv) and [GHC observations](examples/ParsingRuntime.csv) retain 168 `matrix` rows and 48 `repeat` rows. Each row comes from one fresh process running three parses. The repeat covers the direct loop, both reader modes and Megaparsec at the endpoints. All repeated CoD samples matched the original stack spans, reservation counts, byte totals and regional extents and capacities. The direct span stayed at 62,592 bytes and the reader span at 64,672. The 512 KiB native limit and GHC’s 128 KiB runtime stack limit show which inputs completed under those budgets. A reservation sample gives only a lower bound on peak native use.
+
+Run these commands in `workloads/level-3/fixity-expressions` at [d1b01a6][resources] with the [checked compiler][checked] and the tagged library. The driver first verifies a mixed expression in a separate process. To repeat just the endpoints, run the first loop with the size arguments `8 100000`.
+
+```sh
+for variant in current reader megaparsec
+do
+    STACK_KIB=512 GHC_STACK=128k REPEATS=3 ./depth.sh "$variant" 8 64 1000 100000
+done
+for variant in recursive ordinary transfer handwritten
+do
+    STACK_KIB=65536 REPEATS=3 ./depth.sh "$variant" 8 64 1000
+done
+```
+
+The files preserve the driver columns with a series label and, for CoD, the implementation and optional reader entry. CoD separates loading and indexing from grammar preparation. GHC separates reading from evaluation of its parser to weak head normal form. The parent measures `launch_ns` through child exit, including all parses. Executables occupied 912,872 bytes for direct CoD, 966,504 for the two reader entries together and 6,081,640 for GHC. These sizes include different linked support.
+
+The resource runs provide only one batch per cell in each series. Some smaller runs shared the host with a compiler check. At 100,000 groups the loop took less time than Megaparsec in both batches, while additions went the other way. Use the [rotated comparison](#how-close-is-the-loop-to-a-handwritten-parser) for the timing result at 1,000.
 
 ## Conclusion
 
-On the measured CoD implementation, associativity changes the amount of suspended work enough to reverse the ordering suggested by regional allocation volume. The prefix experiment shows another constraint on reducing that work. A transformation that restores branch selection can still change the error seen by a recovery handler. We therefore need independent evidence for stack usage, storage and observable parsing behavior.
+For expressions whose nesting depends on the input, we recommend the typed loop with synchronous constructors. Retiring a forwarding call saves one activation. Storing the remaining delimiters and operands explicitly removes recursive descent from the library path measured here. This preserves the tested outcomes, including rollback, diagnostics and recovery, provided that hooks respect the lifetime and stack conditions. Ordinary composition remains useful for short rules and data-dependent spans.
 
-A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The library can manage typed operands for both expression grammars. A left fold benefits from slot reuse, while a nested group benefits from skipping expectations at a private delimiter. Both changes depend on what remains observable to the caller. Recovery still retains abandoned work. The handwritten example gives up runtime configuration and detailed diagnostics. The operator trial shows that a lookup optimization depends on which rows the grammar actually reaches. An opaque counted payload permits a direct extent check. A prebuilt reader can validate grammar connections before executing actions, within the tested vocabulary. Closing the timing gap while retaining runtime configuration and testing all three grammars remain open problems.
+The strongest measured advantage over Megaparsec was lower peak resident memory on the deep inputs. The rotated timing comparison at 1,000 operations favors Megaparsec. An opaque byte count removes repeated parser calls, whereas operator indexing depends on row order and frequency. Keep linear lookup for the small tables tested. The closed reader shows that typed connections can change after compilation within its vocabulary. A general grammar image, recursive user actions and recursive evaluation of the finished tree remain outside the result.
+
+The next useful measurements would isolate expectation construction and callback costs, and test reclamation of failed drafts without invalidating saved diagnostics or surviving loans. The [measured caller][formal-token] passes the operator token through a formal. In a separate compiler trial, capturing a locally created token directly in the repeat callback crashed on the next line after regional movement. That path remains unresolved. The [research question][issue] concerns the library and these workloads. The extra entry points are experimental and do not change the [released parser contract][parser-contract].
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [tag]: https://github.com/e-wrks/cod-seed/tree/pcl/megaparsec-9.8.3-baseline
@@ -420,3 +459,13 @@ A forwarding procedure can retire even while its caller still owes a reduction. 
 [reader-check]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/reader/CheckReader.cod
 [reader-script]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/reader/check.sh
 [direct-atom]: https://github.com/e-wrks/cod-seed/blob/2ed3902b06aa02b5cb6b3bcfbb27e96b3172ddac/workloads/level-3/fixity-expressions/CostAtom.cod
+[evaluation]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Evaluation.md
+[authoring]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/README.md#writing-a-grammar-with-pcl
+[reentry]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/authored-operators/CheckPublicExit.cod
+[resources]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/README.md#depth-and-repeated-parsing
+[payload]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Evaluation.md#where-the-bytes-go
+[region-observer]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/observe_depth.c
+[runtime-observer]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Depth.hs
+[formal-token]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Depth.cod#L144-L166
+[evaluation-tag]: https://github.com/e-wrks/cod-seed/tree/pcl/public-reader-evaluation
+[parser-contract]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/libraries/Parser.md
