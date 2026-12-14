@@ -54,7 +54,7 @@ The platform goal therefore concerns the economics of building and using **busin
 A fair comparison gives a textual DSL or another graphical language workbench the same
 business vocabulary, service contract and test cases. LLVM answers the separate question
 of how to implement and optimize the native machinery the domain machines can share.
-[CoD platform charter](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md) · [MPS language structure, editors and actions](https://www.jetbrains.com/help/mps/mps-project-structure.html)
+[CoD platform charter](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md) · [MPS language structure, editors and actions](https://www.jetbrains.com/help/mps/mps-project-structure.html)
 
 ## The instruction is a regional functor
 
@@ -126,7 +126,7 @@ edge at this boundary. Lowering it earlier would oblige every tool interested in
 business meaning to recover those relationships. MLIR's dialects already provide extensible
 typed operations and lowering. The particular question for CoD is what follows when the
 *executable domain program itself* remains a relocatable regional graph with owned data
-receivers and execution-scoped effects. [LLVM Language Reference](https://llvm.org/docs/LangRef.html) · [MLIR Language Reference](https://mlir.llvm.org/docs/LangRef/) · [CoD architecture, sections 3 and 6](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md)
+receivers and execution-scoped effects. [LLVM Language Reference](https://llvm.org/docs/LangRef.html) · [MLIR Language Reference](https://mlir.llvm.org/docs/LangRef/) · [CoD architecture, sections 3 and 6](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md)
 
 In CoD's planned architecture, LLVM supports native handlers and execution machinery. A
 generic native executor can already consume a new graph in its vocabulary. A stable
@@ -191,7 +191,7 @@ flowchart TD
     F -->|decline| Z["Z · backorder"]
 ```
 
-There is one F with two incoming edges. If a retail order and an urgent order both reach it, each execution issues its own reservation for B. Node sharing preserves program structure. Each invocation brings its own order, current position and effect occurrence. A second warehouse adapter or a simulator can supply a different interpretation of the reservation operation for a separate run. [Program, instance and environment](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md#32-程序执行实例与环境分离) · [Typed DBMR programs](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#typed-dbmr-programs-and-domain-vocabularies)
+There is one F with two incoming edges. If a retail order and an urgent order both reach it, each execution issues its own reservation for B. Node sharing preserves program structure. Each invocation brings its own order, current position and effect occurrence. A second warehouse adapter or a simulator can supply a different interpretation of the reservation operation for a separate run. [Program, instance and environment](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#32-程序执行实例与环境分离) · [Typed DBMR programs](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#typed-dbmr-programs-and-domain-vocabularies)
 
 The planner asks, **“Stop retail orders from trying B. Keep B available to urgent orders if C declines.”** The intended edit redirects R's decline edge from F to Z. U still points to the original fallback within the successor, and F still points to Z. This small case is acyclic. A source viewer should be able to display a back edge once and navigate it by identity. Whether a particular executor admits a cycle and what execution means in that DSL require separate rules. The warehouse executor considered here accepts acyclic reachable routes.
 
@@ -300,7 +300,7 @@ and releasing the catalog write no files, including reader metadata. Each consum
 checks the expected root, compatibility and read access. Its program graph carries a
 domain key and resolves it against the selected catalog. A view obtained this way is
 valid under the actual owner of that opening. A replacement acquisition requires a new
-lookup before using a view into the replacement. [DBMR modes](https://github.com/e-wrks/cod-lang/blob/main/design/ConstructionAndAcquisition.md#dbmr-modes) · [Domain integration](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md#4-多-domain多-region-的即时集成) · [Validity of views across owner transfer](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalOwnership.md#local-view-validity-after-ownership-transfer)
+lookup before using a view into the replacement. [DBMR modes](https://github.com/e-wrks/cod-lang/blob/main/design/ConstructionAndAcquisition.md#dbmr-modes) · [Domain integration](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#4-多-domain多-region-的即时集成) · [Validity of views across owner transfer](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalOwnership.md#local-view-validity-after-ownership-transfer)
 
 For an order of one E42 facsimile, the approved catalog lists plates A and B and foldout
 F. The warehouse policy checks the private lot for each required piece before issuing a
@@ -356,7 +356,7 @@ to `END` yields only `[2]`. Here the equivalent textual BASIC edit supplies an i
 control. This example needs only instance-local state, branches and a typed output effect.
 Saving a running instance across a crash would additionally require an explicit account of
 the remaining computation, its state and the status of external effects.
-Deferred BASIC application (planned `e-wrks/cod-seed`) · [Execution instances and persistent continuations](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md)
+Deferred BASIC application (planned `e-wrks/cod-seed`) · [Execution instances and persistent continuations](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md)
 
 <a id="7-what-we-can-show-and-what-to-measure"></a>
 
@@ -442,7 +442,7 @@ A readable projection can omit those details if it marks its boundary. A complet
 exchange format would have to recover them. In paper notation the editor takes and
 returns a `Program<Orders → Decisions>`. The executor subsequently runs the successor on
 orders. Separating these two roles lets an AI help write a CoD editor without giving it
-inventory authority. [Readable views and complete exchange](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md#82-可读视图与完整交换形式)
+inventory authority. [Readable views and complete exchange](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#82-可读视图与完整交换形式)
 
 The planner's later request changes just one decline edge. The viewer should show the
 field, its old and new targets and both incoming edges at F. If a retail-only filter hides
@@ -487,7 +487,7 @@ The assignment changes a stored reference field in the selected retail node. All
 
 The caller pins the published base revision and forks its reachable graph into a fresh writable region through a domain graph-transfer operation that preserves sharing. A borrowed target in the published base cannot become a stored physical edge in the draft. Between revisions, selected nodes must be related by the editor's recorded correspondence or a domain identity whose scope is declared. Two independently opened regions have distinct actual owners even when they represent corresponding policy nodes. The rectangular labels in the figure illustrate this correspondence without fixing an ID format. [Explicit graph transfer](https://github.com/e-wrks/cod-lang/blob/main/design/DomainLanguageDesign.md#dl-03) · [Checked owner and locator identity](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalAndLexicalStorageRefactor.md#reference-identity-and-the-is-operator)
 
-An AI assistant can generate the CoD routine from the planner's request and the inspected node relationships. Before it runs, the workbench supplies only the pinned input, a writable draft and the declared editing operations required for the task. The separately maintained checker should verify the resulting graph and compute its changes against the base. A preview can evaluate the old and new policy with a trace-recording reservation fixture. These are proposed workbench capabilities. Being able to write CoD source does not confer inventory credentials. The review record must say which capabilities the editor and preview actually received. [Authority and review](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalSemanticPlatformCharter.md#103-权限审阅与执行分离)
+An AI assistant can generate the CoD routine from the planner's request and the inspected node relationships. Before it runs, the workbench supplies only the pinned input, a writable draft and the declared editing operations required for the task. The separately maintained checker should verify the resulting graph and compute its changes against the base. A preview can evaluate the old and new policy with a trace-recording reservation fixture. These are proposed workbench capabilities. Being able to write CoD source does not confer inventory credentials. The review record must say which capabilities the editor and preview actually received. [Authority and review](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#103-权限审阅与执行分离)
 
 <a id="the-program-edit-and-the-business-result"></a>
 <a id="allocation-and-independent-reporting"></a>
