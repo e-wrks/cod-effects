@@ -1,0 +1,176 @@
+using "pcl" {
+    Associativity, Diagnostic, Expectation, ExpectedItem, OperatorSpan, ParseRun, ParseSession,
+    ParseOutcome, SourceBytes, SourceLines, ResultSlot, UnexpectedKind, fresh_run, repeat_to_end,
+};
+using "./../../../booter/cod/CompilerStatus.cod" CompilerStatus { Complete };
+using "./../../../booter/cod/NativeSource.cod" {
+    Path, PathOwner, SourceRevision, PathNotReadyException, PathStorageException,
+    SourceOpenException, prepare_written_path,
+};
+using "./../../../booter/cod/NativeSourceUse.cod" { prepare_source_revision, with_source };
+using "./Expressions.cod" { Argument, Arguments, CostFile, Cost, Expr, Expr { Binary, Call, Group, Name } };
+using "./CostGrammar.cod" { CostGrammar, CostRule, fresh_cost_grammar };
+using "./CostFile.cod" parse_line;
+using "std:text-storage" utf8_byte;
+using symbol "std:io" @print;
+
+region Result { ref file:CostFile }
+
+func has_item(ref issue:const Diagnostic in P, limit:UInt64, kind:Expectation, spelling:const String in T,
+    first:UInt64, past:UInt64) -> bool where {const owner P, const owner T} {
+    ptr current:const ExpectedItem in P = issue.expected;
+    val found <- false;
+    for (step in 0:UInt64 .. limit) {
+        case current of {
+            null -> { return false };
+            ref item:const ExpectedItem in P -> {
+                if (item.kind == kind && item.bytes.size == past - first) {
+                    found <- true;
+                    for (index in first .. past) {
+                        found <- found && item.bytes[index - first] == utf8_byte(spelling, index)
+                    };
+                    if (found) return true
+                };
+                (current = item.next):void
+            }
+        }
+    };
+    return false
+}
+
+func exact_item_count(ref issue:const Diagnostic in P, count:UInt64) -> bool where {const owner P} {
+    ptr current:const ExpectedItem in P = issue.expected;
+    for (step in 0:UInt64 .. count) {
+        case current of {
+            null -> { return false };
+            ref item:const ExpectedItem in P -> { (current = item.next):void }
+        }
+    };
+    return case current of { null -> true; _ -> false }
+}
+
+func labels(ref issue:const Diagnostic in P) -> UInt64 where {const owner P} {
+    if (issue.unexpected != (UnexpectedBytes:UnexpectedKind) || issue.unexpected_past != issue.offset + 1:UInt64)
+        return 0:UInt64;
+    if (issue.expects_only(Token:Expectation, ")")) return 3:UInt64;
+    if (issue.expects_only(Token:Expectation, "=")) return 4:UInt64;
+    if (issue.expects_only(Label:Expectation, "term")) return 1:UInt64;
+    if (exact_item_count(issue, 2:UInt64) &&
+        has_item(issue, 2:UInt64, Label:Expectation, "term", 0:UInt64, 4:UInt64) &&
+        has_item(issue, 2:UInt64, Label:Expectation, "closing parenthesis", 0:UInt64, 19:UInt64)) return 2:UInt64;
+    return 0:UInt64
+}
+
+# 9999999 forces a trace mismatch on an unexpected node, absent result or I/O error.
+# Test-only traversal of the shallow fixtures, after the parse region closes.
+proc tree(ref node:const Expr in N) -> void where {const owner N} {
+    case node of {
+        Name { val first <-, val past <- } -> {
+            behave @print(1:UInt64);
+            behave @print(first);
+            behave @print(past)
+        };
+        Call { val first <-, val past <-, val name_past <-, const ref arguments = } -> {
+            behave @print(2:UInt64);
+            behave @print(first);
+            behave @print(past);
+            behave @print(name_past);
+            children(arguments)
+        };
+        Group { val first <-, val past <-, const ref child = } -> {
+            behave @print(3:UInt64);
+            behave @print(first);
+            behave @print(past);
+            tree(child)
+        };
+        Binary { val first <-, val past <-, val op <-, const ref left =, const ref right = } -> {
+            behave @print(4:UInt64);
+            behave @print(first);
+            behave @print(past);
+            behave @print(op:UInt64);
+            tree(left);
+            tree(right)
+        };
+        _ -> { behave @print(9999999:UInt64) }
+    }
+}
+
+proc children(ref arguments:const Arguments in N) -> void where {const owner N} {
+    ptr item:const Argument in N = arguments.first;
+    while (true) {
+        case item of {
+            null -> { behave @print(0:UInt64); return };
+            ref arg:const Argument in N -> {
+                tree(arg.expression);
+                (item = arg.next):void
+            }
+        }
+    }
+}
+
+proc parse(ref rule:const CostRule in G, ref source:const SourceBytes in S, ref lines:const SourceLines in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref token:OperatorSpan in P,
+    ref draft:ResultSlot[Expr] in N, ref file:CostFile in N)
+    -> void where {const owner G, const owner S, owner P, owner N} {
+    repeat_to_end(() => {{ parse_line(rule, source, lines, run, issue, token, draft, file) }},
+        source, run, issue);
+    assert run.outcome == (ConsumedSuccess:ParseOutcome) && run.state.offset == source.size;
+    const ref bundle = run.finish_diagnostics(issue);
+    behave @print(bundle.size);
+    bundle.visit() (saved) => {{
+        behave @print(saved.offset);
+        behave @print(labels(saved))
+    }};
+    behave @print(run.state.published)
+}
+
+proc inspect(ref source:const SourceBytes in S, ref lines:const SourceLines in S) -> void where {const owner S} {
+    own region grammar:CostGrammar <- fresh_cost_grammar(64:UInt64, false, true);
+    own region result:Result <- make region() { file = make CostFile { last = null } };
+    const ref draft = make ResultSlot[Expr] in result { node = null };
+    {
+        own region run:ParseRun <- fresh_run(64:UInt64);
+        const ref token = make OperatorSpan in run {
+            first <- 0:UInt64; past <- 0:UInt64; next <- 0:UInt64; row <- 0:UInt64;
+            available <- false; rank <- 0:UInt64; associativity <- Leftward:Associativity; limit <- source.size
+        };
+        parse(grammar.entry, source, lines, run.session, run.issue, token, draft, result.file)
+    };
+    report(result.file, source)
+}
+
+proc report(ref file:const CostFile in N, ref source:const SourceBytes in S) -> void where {const owner N, const owner S} {
+    ptr entry:const Cost in N = file.last;
+    while (true) {
+        case entry of {
+            null -> { return };
+            ref row:const Cost in N -> {
+                behave @print(row.first);
+                behave @print(row.past);
+                for (i in row.name_first .. row.name_past) { behave @print(source[i]:UInt64) };
+                behave @print(0:UInt64);
+                case row.value of { null -> { behave @print(9999999:UInt64) }; ref node:const Expr in N -> { tree(node) } };
+                (entry = row.previous):void
+            }
+        }
+    }
+}
+
+proc check(path:const CString in I) -> void where {const owner I} {
+    try {
+        own handle paths:PathOwner <- make own handle PathOwner();
+        assert prepare_written_path(paths, path);
+        handle input:Path = make handle Path() in paths;
+        own handle revision:SourceRevision <- make own handle SourceRevision();
+        prepare_source_revision(revision, input);
+        val status <- with_source(revision) (source, lines) => {
+            inspect(source, lines);
+            continue Complete
+        };
+        assert status == Complete
+    } catch (failure:const SourceOpenException) { behave @print(9999999:UInt64) }
+      catch (failure:const PathStorageException) { behave @print(9999999:UInt64) }
+      catch (failure:const PathNotReadyException) { behave @print(9999999:UInt64) }
+}
+
+check("arguments.cost":CString);

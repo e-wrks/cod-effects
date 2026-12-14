@@ -7,6 +7,7 @@ What does an operation keep from its construction, what does its caller supply, 
 3. [The Marginal Cost of Composition](papers/MarginalCostOfComposition.md) derives how much routing code changes when operations and enclosing scopes evolve independently.
 4. [Software Defined HLVMs](papers/AlgebraicEffectsIsAllYouNeed.md) asks when a prebuilt reader can execute a new program expressed in an existing domain vocabulary.
 5. [The Cost of Composable Parsing](papers/CostOfComposableParsing.md) asks whether recursive grammar composition in CoD can bound native stack use and approach the cost of handwritten parsing.
+6. [What a Grammar Author Has to Write](papers/AuthoringComposableParsers.md) compares commitment, recursive list policies and custom infix notation in CoD and Megaparsec.
 
 ## Companion programs
 

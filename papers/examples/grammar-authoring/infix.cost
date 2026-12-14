@@ -1,0 +1,9 @@
+cost classic = f(a <+> b <+> c, d * q ^ r ^ s,)
+cost nested() = f(strict((x <+> y) * k), g(x <+> y * z,),)
+let other = h(a <+> (b <+> c), (x <+> y) <+> z)
+cost chain = a <+> b <+> c
+let priority = a <+> b * c
+cost repeated () = strict(f(a,), g(b,), h(c,))
+cost committed(x) = a
+cost missing() = f(x <+> )
+cost resumed = g(z)

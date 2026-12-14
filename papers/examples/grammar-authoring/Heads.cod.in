@@ -1,0 +1,124 @@
+using "pcl" {
+    ByteSpan, Diagnostic, ParseSession, SourceBytes, attempt,
+    continue_with, expect_chunk, ordered_choice,
+};
+using "./CostTokens.cod" { IdentifierRule, cost_keyword, read_identifier, skip_cost_trivia };
+
+# A closed vocabulary. Each rule returns the span of one name.
+export enum Marker:UInt8 { CostWord, LetWord, Open, Close, Equal, NoMarker }
+export enum Shape:UInt8 { Identifier, Before, After, Either, Attempt }
+export data NameRule {
+    shape:Shape, mark:Marker,
+    ptr item:const NameRule, ptr other:const NameRule,
+}
+
+infix left 650 (*>)
+infix left 650 (<*)
+infix left 600 (<|>)
+
+func (*>)(mark:Marker, ref item:const NameRule in G) -> ref const NameRule in G where {owner G} {
+    const ref result = make NameRule in G { shape <- Before:Shape; mark <- mark; item = item; other = null };
+    return result
+}
+func (<*)(ref item:const NameRule in G, mark:Marker) -> ref const NameRule in G where {owner G} {
+    const ref result = make NameRule in G { shape <- After:Shape; mark <- mark; item = item; other = null };
+    return result
+}
+func (<|>)(ref left:const NameRule in G, ref right:const NameRule in G) -> ref const NameRule in G where {owner G} {
+    const ref result = make NameRule in G { shape <- Either:Shape; mark <- NoMarker:Marker; item = left; other = right };
+    return result
+}
+func trying(ref item:const NameRule in G) -> ref const NameRule in G where {owner G} {
+    const ref result = make NameRule in G { shape <- Attempt:Shape; mark <- NoMarker:Marker; item = item; other = null };
+    return result
+}
+
+func declaration_name(ref identifiers:const IdentifierRule in G) -> ref const NameRule in G where {owner G} {
+    const ref result = make NameRule in G { shape <- Identifier:Shape; mark <- NoMarker:Marker; item = null; other = null };
+    return result
+}
+
+export func heading(ref identifiers:const IdentifierRule in G) -> ref const NameRule in G where {owner G} {
+    const ref name = declaration_name(identifiers);
+    val cost <- CostWord:Marker;
+    val bind <- LetWord:Marker;
+    val opener <- Open:Marker;
+    val closer <- Close:Marker;
+    val equals <- Equal:Marker;
+    const ref named = cost *> name;
+    const ref nullary = trying(named <* opener) <* closer;
+    return (nullary <|> named <|> bind *> name) <* equals
+}
+
+proc match(mark:Marker, ref names:const IdentifierRule in G, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P)
+    -> void where {const owner G, const owner S, owner P} {
+    val ok <- case mark of {
+        CostWord -> cost_keyword(names, input, run, issue, "cost");
+        LetWord -> cost_keyword(names, input, run, issue, "let");
+        Open -> expect_chunk(run, input, issue, "(");
+        Close -> expect_chunk(run, input, issue, ")");
+        Equal -> expect_chunk(run, input, issue, "=");
+        NoMarker -> false
+    };
+    if (ok) { skip_cost_trivia(input, run) }
+}
+
+# Every successful branch overwrites the name. Read the scratch span only on success.
+export proc parse_name(ref rule:const NameRule in G, ref names:const IdentifierRule in G, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref output:ByteSpan in H)
+    -> void where {const owner G, const owner S, owner P, const owner H} {
+    if (rule.shape == (Identifier:Shape)) {
+        if (read_identifier(names, input, run, issue, output, "declaration name")) {
+            skip_cost_trivia(input, run)
+        };
+        return
+    };
+    case rule.item of {
+        null -> { assert rule.shape == (Identifier:Shape) };
+        ref item:const NameRule in G -> {
+            case rule.shape of {
+                Before -> { read_prefix(rule.mark, item, names, input, run, issue, output) };
+                After -> { read_suffix(item, rule.mark, names, input, run, issue, output) };
+                Either -> {
+                    case rule.other of {
+                        null -> { assert rule.shape == (Identifier:Shape) };
+                        ref other:const NameRule in G -> { choose(item, other, names, input, run, issue, output) }
+                    }
+                };
+                Attempt -> { rewind(item, names, input, run, issue, output) };
+                Identifier -> { assert rule.shape != (Identifier:Shape) }
+            }
+        }
+    }
+}
+
+# Keep callback captures on the booter’s ordinary formal path.
+proc read_prefix(mark:Marker, ref item:const NameRule in G, ref names:const IdentifierRule in G, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref output:ByteSpan in H)
+    -> void where {const owner G, const owner S, owner P, const owner H} {
+    match(mark, names, input, run, issue);
+    continue_with(() => {{ parse_name(item, names, input, run, issue, output) }}, run, issue):void
+}
+
+proc read_suffix(ref item:const NameRule in G, mark:Marker, ref names:const IdentifierRule in G, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref output:ByteSpan in H)
+    -> void where {const owner G, const owner S, owner P, const owner H} {
+    parse_name(item, names, input, run, issue, output);
+    continue_with(() => {{ match(mark, names, input, run, issue) }}, run, issue):void
+}
+
+proc choose(ref left:const NameRule in G, ref right:const NameRule in G, ref names:const IdentifierRule in G, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref output:ByteSpan in H)
+    -> void where {const owner G, const owner S, owner P, const owner H} {
+    ordered_choice(
+        () => {{ parse_name(left, names, input, run, issue, output) }},
+        () => {{ parse_name(right, names, input, run, issue, output) }},
+        run, issue)
+}
+
+proc rewind(ref item:const NameRule in G, ref names:const IdentifierRule in G, ref input:const SourceBytes in S,
+    ref run:ParseSession in P, ref issue:Diagnostic in P, ref output:ByteSpan in H)
+    -> void where {const owner G, const owner S, owner P, const owner H} {
+    attempt(() => {{ parse_name(item, names, input, run, issue, output) }}, run)
+}
