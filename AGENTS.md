@@ -1,5 +1,13 @@
 # CoD research on effects and composition
 
+## Preparing pull requests
+
+- The CoD design mainline’s main chat and side chats use this repository’s
+  local primary working tree by default to prepare and update pull requests.
+  Coordinate branch switches across chats and preserve any work in progress.
+  Check out the PR branch there, commit and push the changes, then return to
+  `main` at handoff when safe. Use Git revision queries for read-only review.
+
 ## Framing papers and related discussions
 
 Lead with the computer science question about CoD’s design. Use the business
