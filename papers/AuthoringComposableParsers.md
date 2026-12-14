@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. For rules whose next action depends on a parsed integer, a typed callback removed two named adapters. The way the rule reports failure matters for reuse. A scoped exit could skip a requested rewind. Returning failure normally preserved the rewind. Letting the enclosing choice or sequence decide when to invoke a rule made the same number parser reusable without an explicit reset. A separate control traced the reduction in repeated arguments to sharing the surrounding grammar.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. We then asked whether a parser can return an ordinary typed value on success and keep failure handling inside the library. An outward return could skip a requested rewind. Nesting installations of one exit inside the combinators preserved the rewind and let the author bind a number directly. The trial covers forward reads with explicit rewinds. Passing context through the complete grammar and its runner still took more arguments than in the earlier shared production.
 
 ## A declaration changes the next expression
 
@@ -681,13 +681,92 @@ bash papers/examples/dependent-rules/factored.sh /path/to/built/cod-seed
 
 Each of the five CoD variants matched the 15 observations, the three edits with 15, 21 and 21 declarations, and eight trivia cases per edit. In a separate run we substituted the shared `decimal_then` control for the three-choice reader’s `InlineFrame.cod` and reproduced its [20 integrated checks][entry-integrated]. The [ten policy cases][entry-cod] compare final cursors with Megaparsec and assert each reader’s expected results separately. The nested retry is an additional CoD check. The policy cases exercise `number`. The shared `decimal_then` control tests only the productions where a head precedes it.
 
+## When the library handles rejection
+
+The [earlier guard inside `attempt`](#a-scoped-exit-can-skip-a-rewind) already allowed a retry. Can the combinator put that guard in the right place for every caller? In this trial, success returns an ordinary value. A mismatch records its position and expectations in parser state, then invokes a synchronous exit with `behave @reject()`. Here is the complete [note production][reject-rules].
+
+```cod
+export proc note(maximum:UInt64, source:const SourceBytes in S, lines:const SourceLines in S,
+    ref run:ParseSession in P, issue:Diagnostic in P, result:InlineFrame in N)
+    -> void where {const owner S, owner P, const owner N} {
+    named(source, run, issue, result.name, "note", "note name");
+    val size <- decimal(run, source, issue, maximum, "note length", "note exceeds 3 bytes");
+    skip_manifest_space(source, run);
+    expect(run, source, issue, ":");
+    payload(run, source, lines, issue, result.payload, size, "note byte")
+}
+```
+
+The author can follow `size` from the decimal to the payload across the delimiter, as in the [Megaparsec production](#a-number-determines-the-next-read). A failed decimal skips both later reads. The frame uses the same steps with a different limit. It asks to rewind the keyword, name, opening bracket and following trivia together. The count remains outside that attempt, so a malformed count commits to the frame.
+
+### One symbol, several live destinations
+
+The [trial library][reject-lib] declares one [bottom-returning here symbol][here-exit]. Each invocation of the helper installs its own return destination.
+
+```cod
+export here symbol @reject() -> ⊥;
+
+proc guard(here parser() -> void) -> bool {
+    effect @reject = () => { return false };
+    parser();
+    return true
+}
+```
+
+On `4`, choice first tries a limit of three. Its left arm calls `rewind`. Rejection returns false from the guard **inside** the attempt. Once the helper has left scope, the previous installation is live again. The attempt restores the cursor to zero and records empty failure. Invoking the same symbol now returns to the guard of the left arm. Choice can run the second arm and accept four. A single guard outside both combinators would bypass both decisions.
+
+This is a [far return][here-exit]. The helper remains active while the child runs. The [runner][reject-runner] checks success after leaving the installation and records the draft span. The surrounding declaration publishes only after checking the terminator. In the [policy comparison][reject-policies], `larger` reads four on `4x`, then fails its end check. Its caller's pending assignment retains 99. The earlier [callback observer][entry-cod] recorded four **inside** the callback before the end check failed. The two observers agree on failure, position and expected items.
+
+### What survives a rejection?
+
+| Check | Observation |
+| --- | --- |
+| A consumed prefix followed by an attempted read on `@4x` | The attempt restores the cursor to 1. The colon error stays at 2. The prefix commits the arm and suppresses fallback. Recovery registers one error and reaches 3. |
+| A left arm succeeds empty on `4:` and the following colon fails | The other arm could have consumed `4`. It stays uncalled. The error expects only a colon at 0. |
+| The first arm rejects after registering cleanup | Cleanup runs before the fallback. A separate assertion in the body reaches its ordinary handler without retry. |
+| The deferred action itself fails during rejection | The caller catches [`UnhandledDeferError`][reject-drain]. The pending assignment stays unchanged, fallback stays uncalled and the outer exit works again. |
+
+The [original checks][reject-tests] also exercise a failed left arm whose hint survives the other arm's empty success. The [additional cases][reject-edit] distinguish a completed choice from the sequence that follows it and a cleanup failure from an ordinary mismatch.
+
+The [completion rule][reject-lib] uses the final cursor relative to entry for forward token reads with explicit rewinds. A later offset commits the sequence. At the entry offset, success is empty and failure retains the child's classification. This comparison leaves arbitrary cursor edits and commitment without movement untested. The approach also relies on the primitive recording its failure before invoking the exit.
+
+### How much work moved?
+
+The [complete comparison][reject-report] counts nine lines for the note and fifteen for the frame, including signatures. The earlier [shared control][factored-edit] used 59 lines and passed `run` and `issue` 30 times altogether. There are three places to look for that work.
+
+| Scope | Lines | `run` arguments | `issue` arguments |
+| --- | ---: | ---: | ---: |
+| Rules including types and a named token adapter | 43 | 17 | 12 |
+| Runner and conversion to the two existing Boolean entry points | 38 | 6 | 5 |
+| Additional reusable support, including the policy end check | 84 | 16 | 8 |
+
+The first two rows together use 81 lines and pass `run` and `issue` 40 times. The new support is shared separately. Both versions still use the existing token readers and downstream publication. A compiler limitation also affects setup. The [local installation][reject-local] left an outstanding requirement on its caller. An [installation one call farther out][reject-outer] satisfied it. The inner guard returned false. Its caller returned 41 and the outer fallback of 99 remained unused.
+
+For the [six grammars][reject-script], the same 15 probes, three declaration edits and trivia cases agreed. The [policy driver][reject-policies] checks the ten cursors and a nested retry. To replay those comparisons, run the manifest driver at [the trial revision][reject-revision] with the absolute path to this paper's `examples/dependent-rules` directory. For the original and additional cleanup checks, run the [second driver][reject-run] here against a built checkout containing that revision.
+
+```sh
+bash papers/examples/dependent-rules/boundaries.sh /path/to/built/cod-seed
+```
+
+### What does a nested parse borrow?
+
+The [note and frame bodies][reject-rules] alone pass four context names 43 times across 16 calls. Those counts include the source and line index as well as the session and diagnostic. Their scopes differ. A completed result can retain byte offsets after the run closes. Reading the bytes still requires the original source revision.
+
+The [borrowing experiment][borrow-report] held the rejection mechanism fixed. A [smaller working control][borrow-scalar] installed a readonly bound and a writable result as two reference symbols. Changing the bound from one to two after installation let the outer parse accept two. A nested run then succeeded, rejected or raised an assertion in separate tests. Each time the original pair was available afterwards. The check also rejected a write through the readonly binding.
+
+There is a limit to that result. The working code read and wrote the symbols in the installing procedure. [Moving those operations into a called rule][borrow-across] failed the booter’s check for a borrowed input. The [grouped session and diagnostic][borrow-group] stopped at the declaration. A [lexical record holding only the indexed input][borrow-index] stopped at owner checking and at result delivery in the two commands. Run the [comparison script][borrow-tests] in the built checkout at [the borrowing revision][borrow-rev] to repeat these observations.
+
+**Open design question.** Could a single dynamic binding borrow a lexical record for the duration of a parse? [CoD v0.4.0][borrow-decl] can constrain grouped objects to one region. Independently declared references do not establish shared owners. The [proposed reader][borrow-proposal] would lend the source and index under S and the session and diagnostic under P together. Allocation in P would still require the caller’s authority. At a nested failure, the inner reader must remain available while the combinator handles rejection. Restoring the outer reader too soon could put the inner diagnostic in the wrong run.
+
+The sketch moves the four context names out of both productions. It adds setup and seven adapters that project the relevant fields. No full grammar with implicit context ran. Whether those changes justify a language feature remains open.
+
 ## Conclusion
 
 The two grammars were comparably local to edit when adding one alternative, changing an operator’s associativity or renaming a shared label. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
 
 **A typed callback removed both adapters for the counted payloads.** The rank reader reused it and dropped a temporary variable. CoD authors still coordinate the result storage, session, diagnostics and publication. The examples establish an improvement for a decimal followed by another action. The [span comparison](#what-if-the-result-is-a-span) shows why a second value type deserves its own test. The working callback with a named record also changed the lifetime of its storage. General parity with Megaparsec remains open.
 
-The [rewind](#a-scoped-exit-can-skip-a-rewind) requires nested combinators to see failure. A [reusable number rule](#one-rule-in-three-positions) can then leave the decision to enter it to the enclosing choice or sequence. Separately, sharing a production reduced repeated arguments even with the earlier helper. The remaining context is still explicit. The experiments leave open how much work a supported lexical record could remove while preserving allocation authority and reentry.
+The [scoped rejection trial](#when-the-library-handles-rejection) puts the decision to retry back in the combinator and lets a production bind an ordinary result. The earlier counterexample located the required return destination. The library can supply that destination in these grammars. Sharing a production still saved more repeated arguments. A direct expression of data dependence and an economical way to pass context are separate design questions. The [borrowing control](#what-does-a-nested-parse-borrow) establishes restoration for two scalar loans. It leaves the cost of a complete borrowed context unmeasured.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -825,3 +904,25 @@ The [rewind](#a-scoped-exit-can-skip-a-rewind) requires nested combinators to se
 [factored-run]: examples/dependent-rules/factored.sh
 [explicit-issue]: examples/dependent-rules/explicit-issue.diff
 [entry-integrated]: https://github.com/e-wrks/cod-seed/blob/5e29b626bb70b645aaeb71e03a935541b3ca8ca3/workloads/level-3/transfer-manifest/README.md
+[reject-rules]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/Rules.cod
+[reject-lib]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/Reject.cod
+[reject-runner]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/InlineFrame.cod
+[reject-policies]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/Policies.cod
+[reject-tests]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/Boundaries.cod
+[reject-report]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/README.md#whole-edits
+[reject-local]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/trials/Caller.cod
+[reject-outer]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/reject/trials/Outer.cod
+[reject-script]: https://github.com/e-wrks/cod-seed/blob/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca/workloads/level-3/transfer-manifest/authoring/check.sh
+[reject-revision]: https://github.com/e-wrks/cod-seed/commit/42e65aef05a26a0fd9f1d69b75375d1f04a6dcca
+[reject-drain]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#deferred-failures-and-return-state
+[reject-edit]: examples/dependent-rules/boundaries.diff
+[reject-run]: examples/dependent-rules/boundaries.sh
+[borrow-report]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/README.md
+[borrow-scalar]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/Scoped.cod
+[borrow-across]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/across.diff
+[borrow-group]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/Grouped.cod
+[borrow-index]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/Indexed.cod
+[borrow-tests]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/check.sh
+[borrow-proposal]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/README.md#one-possible-design-for-review
+[borrow-decl]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#declaring-a-symbol-by-kind-or-by-type
+[borrow-rev]: https://github.com/e-wrks/cod-seed/commit/27f1f13b42f6353709d3f21dec46d861f6863f24

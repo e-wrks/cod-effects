@@ -1,0 +1,56 @@
+--- a/Boundaries.cod
++++ b/Boundaries.cod
+@@ -4,7 +4,7 @@
+     Diagnostic, Expectation, ExpectedItem, ParseOutcome, ParseRun, ParseSession,
+     SourceBytes, SourceLine, SourceLines, fresh_run,
+ };
+-using "std:exceptions" AssertionFailedError;
++using "std:exceptions" UnhandledDeferError;
+ using symbol "std:io" @print;
+
+ region Input { ref bytes:SourceBytes, ref lines:SourceLines }
+@@ -73,10 +73,25 @@
+     assert pair(issue)
+ }
+
++proc chosen() -> void {
++    own region parsing:ParseRun <- fresh_run(64:UInt64);
++    const ref run = parsing.session;
++    const ref issue = parsing.issue;
++    const ref source = make SourceBytes(2:UInt64, 52:UInt8);
++    source[1:UInt64] <- 58:UInt8;
++    val retry <- false;
++    val ok <- run_rule(() => {{
++        either(() => {{}}, () => {{ (retry <- true):void; expect(run, source, issue, "4") }}, run, issue);
++        expect(run, source, issue, ":")
++    }}, run);
++    assert !ok && !retry && run.state.offset == 0:UInt64 && run.outcome == (EmptyFailure:ParseOutcome);
++    assert issue.offset == 0:UInt64 && issue.expects_only(Token:Expectation, ":")
++}
++
+ proc faulty(ref run:ParseSession in P, issue:Diagnostic in P, source:const SourceBytes in S, fail:bool)
+     -> void where {owner P, const owner S} {
+     defer { behave @print(31:UInt64) };
+-    if (fail) { assert !fail };
++    defer { assert !fail };
+     expect(run, source, issue, "[")
+ }
+
+@@ -102,7 +117,7 @@
+                 () => {{ (seen <- true):void }},
+                 run, issue)
+         }}, run)):void
+-    } catch (err:const AssertionFailedError) { behave @print(33:UInt64); (caught <- true):void };
++    } catch (err:const UnhandledDeferError) { behave @print(34:UInt64); (caught <- true):void };
+     assert caught && ok && !seen
+ }
+
+@@ -110,6 +125,8 @@
+     effect @reject = () => { return 41:UInt64 };
+     boundaries();
+     empty();
++    chosen();
++    behave @print(10:UInt64);
+     departures();
+     behave @print(17:UInt64);
+     behave @reject()
