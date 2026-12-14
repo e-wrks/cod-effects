@@ -1,0 +1,6 @@
+operator (<+>)
+infixl 6 (<+>)
+operator (<+>)
+operatorlater(a)
+operator (<+>) junk
+a <+> b <+> c

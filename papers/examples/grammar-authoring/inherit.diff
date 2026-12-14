@@ -1,0 +1,22 @@
+--- a/Operators.hs
++++ b/Operators.hs
+@@ -34,5 +34,5 @@
+ source = rows Map.empty
+   where
+-    statement ops = declaration ops <|> Parsed <$> expression ops
++    statement ops = declaration ops <|> inherit ops <|> Parsed <$> expression ops
+     rows ops = (eof $> []) <|> do
+         row <- withRecovery recover (space0 *> statement ops <* end)
+@@ -55,4 +55,12 @@
+             | fixity == previous -> pure (Reuse sym old)
+             | otherwise -> reject sym (Conflict sym original)
++
++inherit :: Operators -> Parser Row
++inherit ops = do
++    _ <- keyword "operator"
++    sym <- between (punct '(') (punct ')') symbol
++    case Map.lookup (spelling sym) ops of
++        Nothing -> reject sym (Unknown sym)
++        Just old -> pure (Reuse sym old)
+
+ -- Leave a weaker operator for the caller. Group and argument entries start fresh.

@@ -8,7 +8,7 @@ using "./../../../booter/cod/NativeSource.cod" {
     SourceOpenException, prepare_written_path,
 };
 using "./../../../booter/cod/NativeSourceUse.cod" { prepare_source_revision, with_source };
-using "./Expressions.cod" { Argument, Arguments, CostFile, Cost, Expr, Expr { Binary, Call, Group, Name } };
+using "./Expressions.cod" { Argument, Arguments, CostFile, Cost, Expr, Expr { Call, Name } };
 using "./CostGrammar.cod" { CostGrammar, CostRule, fresh_cost_grammar };
 using "./CostFile.cod" parse_line;
 using "std:text-storage" utf8_byte;
@@ -52,8 +52,6 @@ func exact_item_count(ref issue:const Diagnostic in P, count:UInt64) -> bool whe
 func labels(ref issue:const Diagnostic in P) -> UInt64 where {const owner P} {
     if (issue.unexpected != (UnexpectedBytes:UnexpectedKind) || issue.unexpected_past != issue.offset + 1:UInt64)
         return 0:UInt64;
-    if (issue.expects_only(Token:Expectation, ")")) return 3:UInt64;
-    if (issue.expects_only(Token:Expectation, "=")) return 4:UInt64;
     if (issue.expects_only(Label:Expectation, "term")) return 1:UInt64;
     if (exact_item_count(issue, 2:UInt64) &&
         has_item(issue, 2:UInt64, Label:Expectation, "term", 0:UInt64, 4:UInt64) &&
@@ -76,20 +74,6 @@ proc tree(ref node:const Expr in N) -> void where {const owner N} {
             behave @print(past);
             behave @print(name_past);
             children(arguments)
-        };
-        Group { val first <-, val past <-, const ref child = } -> {
-            behave @print(3:UInt64);
-            behave @print(first);
-            behave @print(past);
-            tree(child)
-        };
-        Binary { val first <-, val past <-, val op <-, const ref left =, const ref right = } -> {
-            behave @print(4:UInt64);
-            behave @print(first);
-            behave @print(past);
-            behave @print(op:UInt64);
-            tree(left);
-            tree(right)
         };
         _ -> { behave @print(9999999:UInt64) }
     }

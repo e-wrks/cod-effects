@@ -1,98 +1,157 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Companion program][files]
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files]
 
 ## Abstract
 
-Can a CoD author move a commitment point or change the shape of a recursive list as locally as a Megaparsec author can? We compare the edits, the reusable machinery they require and the diagnostics they produce. One CoD prototype builds rules with three infix operators. A second lets each call choose its own argument policy in the typed expression loop. The two compose in one reader. Their accepted trees and selected failure observations agree with Megaparsec 9.8.3 on the fixtures below. The compact choice rule survives the comparison. The costs of defining a new terminal, passing a value into a later rule and reporting a type mismatch still differ substantially.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We use a language in which a declaration changes the interpretation of later expressions in the same source file. The author must make the point of publication clear, use the active precedence and associativity inside recursive terms, and recover from errors without changing earlier bindings. A runnable Megaparsec 9.8.3 reference and a small extension define the comparison. A separate paired experiment shows that a recursive list policy can move into its calling production after a change to the CoD library. The same-file CoD implementation and the assessment of authoring parity are open.
 
-## Read the grammar first
+## A declaration changes the next expression
 
-Here is an input to both readers. The second line has an illegal parameter. Both readers must resume at the third.
+Read this file from top to bottom.
 
 ```text
-cost nested() = f(strict((x <+> y) * k), g(x <+> y * z,),)
-cost committed(x) = a
-let other = h(a <+> (b <+> c), (x <+> y) <+> z)
+a <+> b
+infixl 6 (<+>)
+a <+> b <+> c
+infixr 8 (**)
+f(g(a <+> b ** c ** d), (x <+> y) ** z)
 ```
 
-The author needs to convey three rules at once.
+The first line must fail. The third means `(a <+> b) <+> c`. The first argument on the last line contains `a <+> (b ** (c ** d))`. The second uses parentheses to change the tree. A reader that collects every declaration before processing the first line gets an observable answer wrong.
 
-* A declaration starts with `cost name()`, `cost name` or `let name`, then `=`. In the `cost` forms an opening parenthesis after the declared name commits to an empty parameter list.
-* Calls in the expression can nest. Names beginning with `s` use strict lists. Other names permit a final comma after an argument. The first byte is a deliberately simple stand-in for a value-dependent policy.
-* The input vocabulary supplies the rank and associativity of `<+>`. A change of vocabulary must reach expressions inside arguments as well as top-level expressions.
+This workload comes from [Edh’s operator examples][tour]. In the [Edh declaration parser][edh-decl], a new spelling enters the parser’s dictionary with its fixity, precedence and source location. [Token recognition][edh-token] and [expression parsing][edh-climb] consult the active vocabulary. The latter saves the state before a candidate operator and can leave it for the enclosing expression. An existing spelling can identify the original declaration when a proposed override conflicts.
 
-### Megaparsec
+Here the custom operators belong to the **language being read**. The CoD author writes an ordinary client of the [public parser library][pcl]. CoD’s bootstrap compiler uses its [own expression parser][booter]. Its support for custom notation in CoD source does not enter this comparison. The experiment requires no change to the booter grammar or to CoD’s module selection rules.
 
-The full head production in the [edited Haskell reader][infix] captures the start for the enclosing declaration. `keyword` and `lexeme` consume following trivia. The identifier supplies the result.
+### A small language for the comparison
+
+The [reference][hs] isolates the dependence on earlier input. It omits Edh procedure bodies, evaluation, namespaces and its wider token repertoire. In particular, these rules specify the experiment only.
+
+* Each file starts empty. Each nonblank fixture line contains one declaration or expression. LF and final EOF terminate statements. The input alphabet is ASCII, so character and byte offsets coincide.
+* `infixl`, `infixr` and `infix` give left, right and nonassociative grouping. A declaration has a nonnegative decimal rank and a parenthesized spelling. The cases use small ranks. Recognize the full contiguous run of characters from `<>+*%=?`. Identifiers contain lowercase letters. Handle horizontal space between tokens.
+* An accepted declaration makes its spelling available to subsequent expressions. Repeating the same rank and direction keeps the first declaration. A conflict reports both sites and leaves the original active. Any malformed statement must leave the vocabulary unchanged.
+* Calls take zero or more comma-separated expressions. A group or argument begins with no inherited precedence threshold. At equal rank, two left operators group left and two right operators group right. Reject mixed directions and nonassociative chains unless parentheses resolve them. This last choice follows the [CoD v0.4.0 grouping table][grouping]. The reference makes no claim that all Edh tie cases behave identically.
+* Each expression retains the declaration selected by each operator occurrence. Recover one diagnostic per bad line and continue. A later definition cannot repair an earlier unknown use.
+
+## What the Megaparsec author writes
+
+### Publication and recovery
 
 ```haskell
-costHead :: Monad m => Bool -> Parser m (Int, ByteString)
-costHead underscores = do
-    first <- getOffset
-    let cost = keyword underscores (Bytes.pack "cost")
-        bind = keyword underscores (Bytes.pack "let")
-        opener = lexeme (byte '(')
-        closer = lexeme (byte ')')
-        equals = lexeme (byte '=')
-        name = lexeme (label "declaration name" (identifier underscores))
-        named = cost *> name
-        nullary = try (named <* opener) <* closer
-    value <- (nullary <|> named <|> bind *> name) <* equals
-    pure (first, value)
+source :: Parser [Row]
+source = rows Map.empty
+  where
+    statement ops = declaration ops <|> Parsed <$> expression ops
+    rows ops = (eof $> []) <|> do
+        row <- withRecovery recover (space0 *> statement ops <* end)
+        let next = case row of
+                Define d@(Decl sym _) -> Map.insert (spelling sym) d ops
+                _ -> ops
+        (row :) <$> rows next
+    end = label "end of statement" (void (char '\n') <|> eof)
+    recover err = Rejected err <$ takeWhileP Nothing (/= '\n') <* end
 ```
 
-### CoD
+A declaration returns a candidate. Only the enclosing rule knows that the terminator succeeded. The map passed to the next statement changes at exactly one site. For `infixl 9 (%%) junk`, the declaration itself can succeed while its terminator fails. The following `x %% y` must still report an unknown operator. Rewinding an input cursor alone would not undo a write to a mutable operator table.
 
-This is the full [proposed rule builder][heads]. The [caller][infix] records the start and reads the resulting name span on success. The builder returns a rule in the grammar owner `G`. No input cursor, diagnostic or output destination enters this definition.
+### The recursive decision
 
-```cod
-export func heading(ref identifiers:const IdentifierRule in G) -> ref const NameRule in G where {owner G} {
-    const ref name = declaration_name(identifiers);
-    val cost <- CostWord:Marker;
-    val bind <- LetWord:Marker;
-    val opener <- Open:Marker;
-    val closer <- Close:Marker;
-    val equals <- Equal:Marker;
-    const ref named = cost *> name;
-    const ref nullary = trying(named <* opener) <* closer;
-    return (nullary <|> named <|> bind *> name) <* equals
-}
+```haskell
+expression :: Operators -> Parser Expr
+expression ops = climb Nothing
+  where
+    climb parent = term >>= more
+      where
+        more lhs = optional (lookAhead symbol) >>= \case
+            Nothing -> pure lhs
+            Just op -> case Map.lookup (spelling op) ops of
+                Nothing -> reject op (Unknown op)
+                Just d@(Decl _ fixity) ->
+                    case decide parent fixity of
+                        Yield -> pure lhs
+                        Clash previous -> reject op (Ambiguous op previous)
+                        Take -> do
+                            void symbol
+                            rhs <- climb (Just (op, fixity))
+                            more (Binary lhs op d rhs)
+
+    term = label "term" (grouped <|> named)
+    grouped = Group <$> getOffset <* punct '(' <*> climb Nothing <*> close
+    named = do
+        name <- identifier
+        let arguments = climb Nothing `sepBy` punct ','
+        suffix <- optional (punct '(' *> (Call name <$> arguments <*> close))
+        pure (maybe (Name name) id suffix)
+    close = lexeme (char ')' *> getOffset)
 ```
 
-Read the last three lines of either production. The asterisk faces the discarded operand. The result of each alternative is the name. The parentheses around the alternatives put the equals sign outside the choice. Removing the `let` branch leaves both of the other productions alone. The cost of adding a new keyword differs. Haskell applies an existing parser to a spelling at the use. The CoD author also edits the `Marker` enum and its interpreter to associate `LetWord` with `"let"`. That cost belongs to the comparison.
+The [decision function][decision] compares the pending operator with the candidate. The scanner looks ahead before the decision. Only `Take` consumes the spelling and commits to parsing a right operand. So `f(a <+> )` reports a missing term at the closing parenthesis. A weaker operator remains available to the caller. This reference scans an accepted spelling twice. It favors clarity for the authoring trial. The written `try` in the [keyword parser][keyword] covers the identifier boundary, allowing `infixlater(a)` to parse as a call.
 
-**What runs.** The [CoD v0.4.0 fixity rules][fixity] allow a module to define these families. The booter only implements a fixed subset. On this build it rejects the direct source, beginning at `func (*>)`. A [test adapter][expand] checks these three declarations and rewrites the builder expressions to the corresponding named CoD calls. It never sees the input declarations being parsed. CoD checking and execution both use the expanded source. Native support for this notation remains unverified.
+### A change to make after the first version works
 
-```cod
-infix left 650 (*>)
-infix left 650 (<*)
-infix left 600 (<|>)
+Add `operator (<+>)` to reuse an existing declaration without restating the rank. An unknown spelling must fail. Compare the [entire Haskell edit][edit] with the corresponding CoD diff. The Haskell author adds one alternative and the following production.
+
+```haskell
+inherit :: Operators -> Parser Row
+inherit ops = do
+    _ <- keyword "operator"
+    sym <- between (punct '(') (punct ')') symbol
+    case Map.lookup (spelling sym) ops of
+        Nothing -> reject sym (Unknown sym)
+        Just old -> pure (Reuse sym old)
 ```
 
-Without the notation the last two lines read
+The expression parser, table publication, recovery and AST types stay unchanged. In the [extension fixture][edit-input], `operatorlater(a)` remains a call and `operator (<+>) junk` leaves the original binding intact. Before the extension, `operator` can start an ordinary call. Its bad argument exposes the expected set of a term and a closing parenthesis. After the extension, the declaration keyword commits to a different production. Compare the [original][before] and [revised][after] errors as well as the unchanged trees.
 
-```cod
-const ref nullary = after(trying(after(named, opener)), closer);
-return after(either(either(nullary, named), before(bind, name)), equals)
+## What the CoD implementation needs to show
+
+The [existing numeric client][numeric] already reads an operator vocabulary from a separate file, validates it and then parses formulas. Its [term and expression code][terms] uses typed results. The [library][loop] handles precedence and pending work. The [call grammar][builder] also constructs groups and argument lists. Those are useful starting points. Neither the separate vocabulary file nor switching between preconfigured tables tests a declaration encountered between two expressions.
+
+| Question for the reader of the code | Megaparsec evidence | Evidence to show in the CoD version |
+| --- | --- | --- |
+| When does a new spelling take effect? | `Define` becomes visible after `end` | Show the whole statement and recovery production, including the actual publication point |
+| What decides the next parser? | The current map and the preceding operator determine the right operand | Show how the scanner, lookup and term parser use the current vocabulary, including in nested calls |
+| Who owns a failed branch’s work? | Only a successful row changes the map | Identify tentative storage, surviving trees and diagnostics, including source and run lifetimes |
+| How local is an extension? | One production plus a branch in `statement` | Include every changed rule, helper, import, type and caller in the before/after comparison |
+| Can a second author understand a failure? | The fixtures separate declaration conflicts, unknown symbols and ambiguous grouping | Show the diagnostic sites and the effect on later declarations, then compare a mismatched rule result at authoring time |
+
+Present the complete ordinary CoD productions beside the Haskell ones. Judge how easily an author can follow the successful path, see the scope of choice and commitment, and change one rule without coordinating distant edits. Separate one-time reusable machinery, per-grammar configuration, per-production plumbing and the test harness. Give counts of affected definitions and explain the important differences. A compact call that hides application-specific control in a helper still costs the author that helper.
+
+Run the comparison with the existing public API first where practical. If a library change helps, retain the earlier source or the smallest concrete obstacle and show what became simpler. The design leaves representation and scheduling open. Preserve the [existing parser guarantees][pcl], including consumption, hints, rollback, result lifetime and recovery. Reuse the existing depth and client controls for any shared path that changes. A refusal of storage must not be interpreted as a grammar alternative.
+
+## Running and inspecting the comparison
+
+With Bash, GNU patch and GHC with Megaparsec 9.8.3 available, run from this repository’s root.
+
+```sh
+bash papers/examples/grammar-authoring/compare.sh
 ```
 
-The local operators have ordinary eager operands. Each operand constructs a rule. During parsing the choice node uses [`ordered_choice` from `pcl`][pcl] to run the left child first and decide whether to try the right child. This matters because a consumed failure must stop the choice. The [Boolean family in `monad`][monad] cannot encode that decision. The module defines its own `(<|>)` and selects no conflicting family.
+The [driver][runner] compiles the reference, applies the one-production edit in a temporary directory, and rebuilds. Both builds read [live.input][live] followed by [fresh.input][fresh] in one process, then read [edit.input][edit-input] in another. The two-file control detects vocabulary leaked across runs. The final line of the second file ends at EOF without LF.
 
-### Moving one parenthesis
+The [expected output][expected] has one row per statement in source order. `<+>@25..28#18` identifies the complete half-open byte span of an occurrence and the offset of the original declaration’s spelling. Call suffixes record the end after the closer. Groups retain their own span. Errors carry the offending span or failure offset and, where applicable, the earlier site or expected items. This is a comparison format. Wrappers may adapt each reader’s normal output without interpreting the grammar for it.
 
-The full [infix fixture][input] numbers bytes from zero. On `cost committed(x) = a` the following edits leave **every accepted tree** unchanged.
+| Observation | Expected result |
+| --- | --- |
+| Before and after declaration | `<+>` is unknown at byte 2, then groups left using the definition at byte 18 |
+| Overlapping spellings | `<+>>` fails as one token at bytes 93–97 before its declaration. Both spellings later occur in one tree |
+| Compatible and conflicting declarations | The repeat and both conflicts cite byte 18. The next expression still groups left |
+| Nonassociativity and recovery | The second `<=>` fails at byte 219. The grouped version succeeds |
+| Failed publication | Trailing junk fails at byte 255. `%%` is unknown at 262 and becomes usable after its definition at 277 |
+| Fresh file and mixed directions | `<+>` is unknown again, then groups right. An equal-rank left operator conflicts at byte 58. Parentheses resolve it |
 
-| Scope | Haskell | CoD proposal | Failure in both readers |
-| --- | --- | --- | --- |
-| Through the opener | `try (named <* opener) <* closer` | `trying(named <* opener) <* closer` | Expected `)` at `x`, byte 271 |
-| Through the closer | `try (named <* opener <* closer)` | `trying(named <* opener <* closer)` | Expected `=` at `(`, byte 270 |
+On GHC 9.10.3 both versions matched all 34 statements each. To compare the two CoD implementations, pass their executable paths in order. Each receives one or two filenames and writes the normalized rows to standard output.
 
-With the wider scope, the failed closer rewinds the whole nullary head. The plain name then succeeds and the shared equals parser encounters the opening parenthesis. The placement of the closing parenthesis in the *grammar source* controls which error a user sees. A comparison of successful inputs alone would miss that change.
+```sh
+bash papers/examples/grammar-authoring/compare.sh /path/to/cod-before /path/to/cod-after
+```
 
-A second edit removes `*> name` from the last branch, leaving a keyword where the choice needs a name. Both implementations reject it. GHC 9.10.3 points to `bind` and reports `()` versus `ByteString`. The checked booter reports `operand checking failed (code 2)` at the outer `either` in the expansion. A useful diagnostic for a native implementation would point to the written branch and name both `Marker` and `NameRule`. The adapter cannot establish that behavior.
+The CoD comparison for this workload is pending. The Haskell run establishes a reference and a reviewable edit. It does not measure stack behavior, throughput or the quality of a future public API.
 
-## A value chooses a recursive rule
+## A separate paired comparison of recursive lists
+
+This additional test uses a different grammar. Names beginning with `s` still require a term after every comma. Other calls allow a single final comma after an argument, so `f(x,)` succeeds and `strict(x,)` fails. The choice comes from the name just read.
 
 The [Haskell call production][reference] used ``expr `sepBy` lexeme (byte ',')``. Here is the revised production. The name has already been parsed, so the author can select the list combinator directly.
 
@@ -122,56 +181,22 @@ The CoD fragment ends at the decision. The [typed builder][builder] still suppli
 
 The prototype records the policy on **each pending list**. Before the first argument, either policy admits an empty list. After a comma, only the permissive policy allows an empty failure followed by a real closing token to finish the list. No child is appended on that path. A consumed failure inside an argument still propagates. Reusing a level for another list resets its policy. A single global flag would have to restore the outer decision after `strict(f(x,),y)` and `f(strict(x),)`.
 
-The [19-line fixture][lists] exercises both nesting orders, reuse at sibling depth, whitespace, bad commas, a missing operand and a later declaration. The original strict grammar publishes three declarations and recovers sixteen errors. The mixed grammar publishes nine and recovers ten. Both reject `f(x,,y)`. In the strict version the next item must be a term. In the permissive version the failing position also admits a closing parenthesis. The additional expectation is observable even though the language membership of that input did not change.
+The [19-line fixture][lists] exercises both nesting orders, reuse at sibling depth, whitespace, bad commas, a missing operand and a later declaration. The original strict grammar publishes three declarations and recovers sixteen errors. The mixed grammar publishes nine and recovers ten. Both reject `f(x,,y)`. In the strict version the next item must be a term. In the permissive version the failing position also admits a closing parenthesis. The error therefore exposes the choice of policy even on a line that fails in both versions.
 
-## Which operators belong where?
-
-The three operators in the **host grammar** build a `NameRule`. In contrast, the **input operator** `<+>` is data in the reader’s vocabulary. The checked booter runs the latter directly through the public expression algorithm. The [full patch][infix] supplies a spelling helper, reuses a symbolic-run scanner and maps the selected table entry to the existing binary AST operation. The Haskell reader uses `makeExprParser` with a parser for the same spelling. The test covers the designated tokens. It makes no assertion about arbitrary runs of punctuation.
-
-| Input inside or outside a call | Left-associative `<+>` below `*` | Right-associative `<+>` above `*` |
-| --- | --- | --- |
-| `a <+> b <+> c` | `(a <+> b) <+> c` | `a <+> (b <+> c)` |
-| `a <+> b * c` | `a <+> (b * c)` | `(a <+> b) * c` |
-
-Each table accepts eight declarations and recovers two, including a missing right operand inside a call. The final generated declaration nests 32 calls around a chain of 32 power operations. It exercises pending work at both levels. [Earlier stack measurements][round1] concern the baseline. This experiment checks grammar changes and resulting trees.
-
-## What should move into the library?
-
-| Change | Megaparsec 9.8.3 | Current CoD experiment |
-| --- | --- | --- |
-| Move the commitment point | Move a parenthesis in one expression | Same edit in the proposed source, then expand for the booter |
-| Choose a list from the parsed name | Select between existing combinators | One atom branch and imports after changing the loop and publishing a helper |
-| Add a third form with a new keyword | Add a local binding and alternative | Add the alternative, a marker and its matching case |
-| Use a different result type | Compose parsers at the new type | The prototype only retains one name span. Another result requires more implementation work |
-
-The [complete CoD module][heads] includes the node representation, four builders, terminal matching, the recursive interpreter and four small procedures that pass ordinary formals to synchronous callbacks. The grammar owner holds the nodes. Each invocation supplies fresh source, run, diagnostic and output arguments. An abandoned branch may have filled the scratch name. Every successful path overwrites it and the caller publishes only after the expression and line succeed. Arbitrary semantic actions with observable writes would need their own publication discipline.
-
-We would keep the explicit boundary around `trying` and test a reusable typed rule library next. A new spelling should be a grammar value. A rule returning a byte count should be usable by the next production without extending a central interpreter. The [counted input][counted] and [ordered alternatives][choices] provide two tests. Extract one counted rule for two sites with different limits, then add an alias branch returning an existing result type. Compare the edits needed outside the new productions, including diagnostics and ownership. Repeat the recovery edit under the separate [tooling caller][tooling]. These comparisons remain open.
-
-## Reproduction
-
-Run [check.sh][runner] against a built `cod-seed` checkout containing [d1b01a6][source]. The script takes the library and clients from a Git archive, copies the checked booter to a private temporary prefix and uses the checkout’s matching providers, runtime and Clang. It does not change the installed library. The observed run used Linux, the checked [58076d8 build][boot], Bash, GNU patch, Python 3, GHC 9.10.3, Megaparsec 9.8.3 and parser-combinators 1.3.0. Make the two packages visible to GHC and allow a 64 MiB stack limit for the harness.
+The [list driver][list-runner] runs this smaller comparison against a built `cod-seed` checkout containing [d1b01a6][source]. It takes a private archive of the sources and uses the checkout’s checked booter, providers, runtime and Clang. The observed run used the [58076d8 build][boot], GHC 9.10.3, Megaparsec 9.8.3 and parser-combinators 1.3.0. The unchanged `IndexedCosts` reader retained all 25 observations after the library patch. The [CoD trace][codtrace] walks the results after the parse region closes and the [Haskell trace][hstrace] follows the same declaration order.
 
 ```sh
-bash papers/examples/grammar-authoring/check.sh /path/to/cod-seed
+bash papers/examples/grammar-authoring/lists.sh /path/to/cod-seed
 ```
-
-The baseline runs first. After the library patch the unchanged `IndexedCosts` client must still give 25 successful observations. The runner then applies the two client edits in order. [CoD][codtrace] reports the selected diagnostics in source order and traverses the output after closing the parse region. [Haskell][hstrace] reverses the accepted declaration sequence to match the CoD file links. The traces compare names, declaration and expression spans, node kinds, operators, call head boundaries and child order, plus the offending byte offset and expected set on the selected failures. Independent checks pin the rejected declarations, the two grouping changes and the location and expectation change under the wider attempt.
 
 ## Conclusion
 
-The strongest case for custom infix notation is the scope of commitment. In this grammar a reader can see exactly what may be retried. The list experiment also shows where a library can give a decision back to the production while keeping the pending work private. Both results depend on a closed vocabulary and a small set of result shapes. Megaparsec still makes a wider range of changes locally and reports a more useful type mismatch in this trial. We have yet to establish comparable ergonomics across dependent sequencing, extension and recovery.
+A source-defined operator is a useful test of grammar composition because it changes the next production and makes a late failure observable in a later line. The reference makes the publication decision local and accepts a new declaration form without changing the expression parser. The paired list trial shows a narrower improvement in CoD once a grammar can select list policy. Whether CoD can offer comparable locality across declarations, dependent sequences, alternative result types and tooling recovery remains open. The [counted input][counted], [ordered alternatives][choices] and [tooling caller][tooling] remain part of that assessment.
 
-The [evaluation][issue] remains open. Performance is secondary. The LLVM optimization comparison is deferred until `cfe` can compile the matched workloads.
+[Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [files]: examples/grammar-authoring/
-[infix]: examples/grammar-authoring/infix.diff
-[heads]: examples/grammar-authoring/Heads.cod.in
-[fixity]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Source.md#user-defined-infix-fixity
-[expand]: examples/grammar-authoring/expand.py
-[monad]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/libraries/Monad.md#operation-families
-[input]: examples/grammar-authoring/infix.cost
 [reference]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Reference.hs#L150-L161
 [atom]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/CostAtom.cod
 [loop]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/booter/library/pcl/Expressions.cod#L658-L774
@@ -179,13 +204,32 @@ The [evaluation][issue] remains open. Performance is secondary. The LLVM optimiz
 [grammar]: examples/grammar-authoring/grammar.diff
 [builder]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/CostParser.cod#L22-L46
 [lists]: examples/grammar-authoring/arguments.cost
-[round1]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Evaluation.md
 [counted]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/transfer-manifest/InlineFrame.cod#L14-L51
 [choices]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/transfer-manifest/Manifest.cod#L50-L90
 [tooling]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Tooling.cod#L31-L48
-[runner]: examples/grammar-authoring/check.sh
 [source]: https://github.com/e-wrks/cod-seed/commit/d1b01a664b1e607550512e3cf616690217733445
 [boot]: https://github.com/e-wrks/cod-seed/commit/58076d8e2be3e831b1923a5367ac234e179cda7a
 [codtrace]: examples/grammar-authoring/Trace.cod
 [hstrace]: examples/grammar-authoring/Trace.hs
 [pcl]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/libraries/Parser.md
+[tour]: https://github.com/e-wrks/edh/blob/a2e9b95ef1f84cc5677499512c69d4b03a12cbdc/Tour/operator.edh#L2-L55
+[edh-decl]: https://github.com/e-wrks/edh/blob/a2e9b95ef1f84cc5677499512c69d4b03a12cbdc/elr/src/Language/Edh/Parser.hs#L1043-L1141
+[edh-token]: https://github.com/e-wrks/edh/blob/a2e9b95ef1f84cc5677499512c69d4b03a12cbdc/elr/src/Language/Edh/Parser.hs#L1785-L1807
+[edh-climb]: https://github.com/e-wrks/edh/blob/a2e9b95ef1f84cc5677499512c69d4b03a12cbdc/elr/src/Language/Edh/Parser.hs#L2215-L2279
+[booter]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/booter/cod/syntax/ExpressionParser.cod#L4422-L4450
+[grouping]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Source.md#user-defined-infix-fixity
+[numeric]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/authored-operators/IndexedFormulas.cod#L403-L433
+[terms]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/authored-operators/NumericTerms.cod#L109-L127
+[resources]: CostOfComposableParsing.md
+[hs]: examples/grammar-authoring/Operators.hs
+[decision]: examples/grammar-authoring/Operators.hs#L87-L96
+[keyword]: examples/grammar-authoring/Operators.hs#L110-L111
+[edit]: examples/grammar-authoring/inherit.diff
+[edit-input]: examples/grammar-authoring/edit.input
+[before]: examples/grammar-authoring/before.expected
+[after]: examples/grammar-authoring/after.expected
+[runner]: examples/grammar-authoring/compare.sh
+[list-runner]: examples/grammar-authoring/lists.sh
+[live]: examples/grammar-authoring/live.input
+[fresh]: examples/grammar-authoring/fresh.input
+[expected]: examples/grammar-authoring/operators.expected
