@@ -4,6 +4,6 @@ using symbol "std:io" @print;
 
 export data FileNow { order_id:UInt64 }
 
-proc const FileNow.(())() -> ReportId from (@report_base, @print) {
+const proc FileNow.(())() -> ReportId from (@report_base, @print) {
     return record_booking(self.order_id, 89:BookingOutcome)
 }

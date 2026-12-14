@@ -1,4 +1,6 @@
-# Shared monad library. Binary operators construct receivers in the operands'
+# Historical v0.3.0 interface. Here <&> meant Boolean conjunction.
+# The current client imports "monad" and uses both for conjunction.
+# Binary operators construct receivers in the operands'
 # owner. The destination of pure(item) supplies the owner for its saved value.
 export data (>>=)[(val | ref) A, B, X1, X2, F1, F2, owner O] {}
 
