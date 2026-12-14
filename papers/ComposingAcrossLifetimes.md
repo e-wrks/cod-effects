@@ -56,7 +56,9 @@ Reentry supplies a second test. Give a rule a two-offer limit. Drive it again fr
 
 ### Adapting a named operation to the plan’s lifetime
 
-A shipment desk needs a shelf calculation after the procedure that builds its filing plan has returned. The calculation takes a report number as its only input. Its author can opt the named family into automatic wrapping by marking any one method with `own`. The example adapts the archive’s existing calculation to that design. [Archive functions](../applications/monad/audit.cod) · [Forwarding receiver contract](https://github.com/e-wrks/cod-lang/blob/a512ba21c1067f24466d4c99dd6a68509223bc4e/design/CallableStorageAndHereAccess.md#forwarding-receivers-for-named-callables)
+A named operation can outlive the activation that selected it. What must the plan retain if the operation reads a different dynamic binding on each call? In CoD, marking a method with `own` opts its named ownerless family into compiler-supplied forwarding receivers. Where the selection, owner and allocation authority are established, the compiler can construct a receiver for the selected operation. The plan retains that receiver in its owner. [Forwarding receiver contract](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/Calls.md#callable-selection-and-storage)
+
+Consider a variant of the [archive functions](../applications/monad/audit.cod). The maintained client composes two opted-in functions. Here we opt in the combined function `shelf_for_report` instead. The caller supplies a reporting receiver and the authority to build the plan in its owner O.
 
 ```cod
 export own func shelf_for_report(id:ReportId) -> ArchiveShelf {
@@ -70,9 +72,11 @@ proc shelf_on_issue(report:const ReportRequest in O)
 }
 ```
 
-Here `report` identifies the desk and the caller supplies allocation authority. The compiler supplies a receiver whose call method forwards to `shelf_for_report`. The monad library’s `·` retains the two receivers in the same desk. Its procedural call method runs the reporting stage and passes its report number to the shelf function. Either reservation can fail before any filing. After the builder returns, a caller supplies a booking outcome. If filing produces report 171080, the mapper takes batch 171 to shelf 17. The selected operation survives through the desk’s receiver, without saving a lexical function holder. [Function and procedure composition](https://github.com/e-wrks/cod-lang/blob/a2c15099c010fcb7dc39da29376d1c778e2064e5/spec/libraries/Monad.md#function-and-procedure-layouts-of-composition)
+The compiler supplies a receiver that forwards to `shelf_for_report`. The library’s `·` stores that receiver and the reporting receiver in O. Its call method supplies the booking outcome to the reporting stage and passes the resulting ID to the shelf function. The caller can let the builder return before invoking the plan. Each receiver construction can fail before any reporting operation runs. [Function and procedure composition](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md#function-and-procedure-layouts-of-composition)
 
-Selection can survive while an answer varies. If the audit module marks `consult_supervisor` with `own proc`, then `action check in desk = consult_supervisor` prepares its receiver. Call `check(team)` under `@on_duty` values zero and one. The expected answers are false and true, with one print per call. Constructing the plan performs neither lookup nor print. [Supervisor procedure](../applications/monad/audit.cod)
+We checked this variant in isolation with the [checked booter](https://github.com/e-wrks/cod-seed/commit/53bc42559a6080b0a913eafbac897a4085a90994). For order 17, we installed `@report_base` at 1000 after the builder returned and supplied outcome 80. The trace was `33 17`. One reporting call produced ID 171080 and the caller received shelf 17. Removing only `own` from the combined function made both declaration checking and hosted execution reject the composition at the function name.
+
+The [audit module](../applications/monad/audit.cod) already declares `own proc consult_supervisor`. We prepared `action check in desk = consult_supervisor` once, printed marker 1 and called `check(3:UInt64)` with `@on_duty` set first to zero and then to one. The trace through the second result was `1 53 0 53 1`. Each 53 records one invocation. The same selected operation returned false and then true as the active binding changed.
 
 The fare filter exposes the limit. A `here` body that reads the builder’s mutable cap needs that particular live slot. Its activation ends on return. Saving the current cap in a wrapper would silently give the snapshot row of the fare matrix. Preserving live updates requires putting the cap in a policy receiver with a sufficient lifetime and retaining its edge. The compiler can supply forwarding code. The application still decides what data survives and when each drive observes it.
 
@@ -92,13 +96,13 @@ Retaining a fare policy fixes which receiver a later drive uses. Retaining the r
 
 The [closed-pipeline study](https://github.com/e-wrks/eps/blob/main/papers/ClosedEventPipelines.md#where-a-closed-event-pipeline-ends) and [open-network study](https://github.com/e-wrks/eps/blob/main/papers/EventEffectPropagation.md#connecting-two-closed-drives) extend the drive comparison to a seat admitted for later audit. Their joint [Event Processing Systems plan](https://github.com/e-wrks/eps/blob/main/design/EventProcessingSystems.md) uses that boundary to investigate what a local stage and its deployment adapters can share.
 
-The fare traces and the forwarding-receiver observations above are predictions from the linked designs. The following experiments specify what could refute the argument or limit its usefulness.
+The fare traces are hand derivations. The forwarding examples above test selection and invocation in a live owner. The following experiments would test the broader argument and its limits.
 
 1. Run all six cells of the fare matrix, then repeat with a slot rebind in isolation. A policy lookup at the wrong time should produce a distinguishable offer list.
 2. Instrument both drive implementations with cursor identities and normal replies. Exercise an empty route, duplicate prices, a false reply, an outward return and a checked failure. Compare ordered events up to the stated observation boundary.
 3. Drive the regional plan after its builder has returned and again during reentry. Check the lexical escape diagnostic separately. Reopen a data-only graph and repeat with a compatible reader. A stale callback, lost root or shared per-drive counter fails its corresponding case.
 4. Compare the two representations on a real change request. Add an audit terminal, then replace a live source with replay. Record changed declarations, duplicated policy code and protocol adapters. These measurements could support or qualify the productivity rationale in the companion guide.
-5. Compare the generated shelf receiver with an explicitly written forwarding receiver after the builder returns and the desk backing moves. Check the same shelf and filing count, then refuse allocation during preparation and check that filing never starts. For the supervisor, vary the duty binding between calls and record the two answers and prints.
+5. Compare the generated shelf receiver with an explicitly written forwarding receiver after the builder returns and the desk backing moves. Check the same shelf and filing count, then refuse allocation during preparation and check that filing never starts.
 
 ## Relation to prior work
 
@@ -108,6 +112,6 @@ Brachthäuser, Schuster and Ostermann use second-class functions and capabilitie
 
 ## Conclusion
 
-What survives preparation? What does each invocation supply anew? An interface for reusable computation needs to answer both questions. A receiver in a live owner can preserve a chosen target or a value snapshot. Each invocation can still supply its own callbacks, state and result destination. This permits a plan to outlive its builder while each callback’s return destination remains within its supplying activation.
+A reusable plan must distinguish what survives preparation from what each invocation supplies anew. A forwarding receiver can retain a selected operation in a live owner while the caller supplies fresh dynamic bindings. A callback using a particular lexical slot still depends on the activation that owns it. Preserving a selection alone cannot extend that activation’s lifetime.
 
 For the finite traversal studied here, matching binding choices and corresponding each offer, reply and cleanup gives the same observable drive. Changing even one binding from a snapshot to a live read breaks the argument under mutation. A type that identifies only the owner leaves that choice to the operation’s contract.
