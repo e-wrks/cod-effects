@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Nesting installations of one synchronous exit inside the combinators preserved a requested rewind and let the author bind a number directly. The trial covers forward reads with explicit rewinds. We then tested dynamic borrowing of a group of lexical slots. Two productions went from 43 context arguments to three. Including the adapters and runner, the complete edit grew from 81 to 105 lines.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Nesting installations of one synchronous exit inside the combinators preserved a requested rewind and let the author bind a number directly. The trial covers forward reads with explicit rewinds. We then tested dynamic borrowing of a group of lexical slots. Two productions went from 43 context arguments to three. Including the adapters and runner, the complete edit grew from 81 to 105 lines. Two independent grammars then shared decimal and token operations. The projection of the borrowed fields remained local. Across both grammars the shared version added 16 nonblank lines before the next edit.
 
 ## A declaration changes the next expression
 
@@ -812,7 +812,79 @@ assert (behave @read()) == 0:UInt64
 
 Both installed booters passed the assertions and printed two after restoration. Replay read the current contents of the original slot. The intervening call left the inner selection intact.
 
-The [two new readers][view-report] matched the 15 probes, the three edits with 15, 21 and 21 statements, eight trivia cases per edit and the original 20 integrated observations. Run [the slot and movement checks][view-check] and [the grammar driver][view-driver] at [the tested revision][view-revision] with the [pinned reference inputs][view-fixtures]. The booter trial uses a local symbol and up to two distinct owner substitutions. It leaves imported view symbols and the cost of sharing adapters across independent grammars open.
+The [two new readers][view-report] matched the 15 probes, the three edits with 15, 21 and 21 statements, eight trivia cases per edit and the original 20 integrated observations. Run [the slot and movement checks][view-check] and [the grammar driver][view-driver] at [the tested revision][view-revision] with the [pinned reference inputs][view-fixtures]. The booter trial uses a local symbol and up to two distinct owner substitutions. The next comparison measures how much of this work another grammar can share.
+
+## What a second grammar can reuse
+
+Can an author pay for borrowing parser state once and reuse that work in an independently written grammar? Consider two numbers. A payload length controls how many bytes to read after a colon. An operator rank becomes part of a declaration if the spelling and terminator succeed. Both readers can use the same decimal conversion. They need different behavior when the next token is missing.
+
+The [shared module][adapter-tokens] defines two procedures, a hint policy and the rejection symbol. Each grammar imports the same source in its own module root. Here are the two uses of the number reader.
+
+```cod
+# Inside the manifest's number adapter
+return bounded(@parser.run, @parser.source, @parser.issue, maximum, name, overflow, Retain:DigitHint)
+```
+
+```cod
+# Inside the operator declaration
+val rank <- bounded(run, input, issue, 18446744073709551615:UInt64, "rank", "rank overflow", Omit:DigitHint);
+spelling(input, run, issue, row);
+row.rank <- rank
+```
+
+The [manifest][adapter-manifest] keeps the length label for a missing adjacent colon. Consuming space before the miss leaves just the colon. After the colon a space can be part of the payload. The [operator reader][adapter-operators] preserves its earlier choice to omit a digit hint. Both callers also use the same exact-token procedure.
+
+### Where the context goes
+
+The shared procedures receive the session, input and diagnostic separately. The manifest still has five local adapters to unpack its view. The [method variant][adapter-methods] gives two of them a receiver. The author can now write `@parser.number(...)` and `@parser.token(":")`. Inside those methods `self` supplies the same fields. The count remains 18 field projections across the manifest module, including three inside the productions. Writing the two methods adds four owner mentions and six explicit receiver selections.
+
+When would the author need `knowhow`? In a [separate test][adapter-knowhow] two clients select different implementations of a free operation on the same lexical record type. The same relay then returns 41 and 42 in either import order. The grammar comparison fixes the implementation and passes the hint policy as an argument. It needs no such selection.
+
+Can the shared module take a whole borrowed view? Take [the single-token reader][adapter-input] that consumes `4` and returns cursor 1. [Move the view][adapter-split] `Input[S,P]`, its factory and the procedure `read` into a second module, export all three and select them in the client. The first-stage booter rejects the imported signature of `read`. Importing just the type and factory permits construction of an unused view. Typing a local reader parameter as `Input[S,P]` fails at the type application. Projecting the session in the client fails even when the compiler infers the type. In another [control][adapter-provider] an installation inside the provider leaves the supplier's symbol requirement unproved. These results leave open the cost of a module that shares the entire borrowed context.
+
+### Accounting for both edits
+
+Count nonblank lines excluding comment-only lines. This differs from the preceding section, which includes blank lines and excludes the common rejection support. Here the first reader includes its grammar, token helpers and rejection support. The second includes its whole CoD reader. Unchanged drivers, renderers and test programs are outside the totals.
+
+| Source | Original | Shared procedures | With manifest methods |
+| --- | ---: | ---: | ---: |
+| Common module, charged once | 0 | 21 | 21 |
+| Manifest excluding common module | 200 | 190 | 190 |
+| Operator reader before inheritance | 402 | 407 | 407 |
+| Both readers including common module | 602 | 618 | 618 |
+| Additional lines for `operator (<+>)` | 12 | 16 | 16 |
+
+The manifest saves ten local lines. The second reader needs five more. Its earlier sequencing combinators preserved commitment after the declaration keyword. With the shared procedures the author installs a rejection exit and uses deferred cleanup to retain commitment after an empty miss. The [inheritance edit][adapter-inherit] repeats that work even though the new branch reads no rank. In the [Megaparsec grammar][adapter-haskell] the declaration uses `rank <- lexeme L.decimal` and `between`. Adding inheritance grows the file by seven lines. Its ranks are unbounded integers. The counts compare the specific edits, with different rank domains and harnesses.
+
+The free and method versions tie in lines. The [character counts and alternatives][adapter-report] explain the difference within those lines. Including indentation and excluding line endings, the manifest and common module take 10,515 characters with free procedures and 10,617 with methods. These measurements locate repeated work. They cannot measure how quickly a reader understands an explicit receiver.
+
+### Recovery and diagnostic evidence
+
+The free and method versions both matched 15 manifest probes, the three edits with 15, 21 and 21 statements, eight trivia cases per edit and the 20 integrated results. On reentry the outer session and hints survived restoration and forced relocation. The shared operator grammar matched 34 statements before inheritance and 34 after it. Both versions also passed the additional conflict cases.
+
+A [nine-statement recovery input][adapter-misses] reveals three pre-existing differences between the [CoD][adapter-output] and [Megaparsec][adapter-hs-output] diagnostics. At byte 6 the missing number is labelled `rank` in CoD and `integer` in Megaparsec. At bytes 15 and 39 both expect the same delimiter. Megaparsec also reports `digit` and `operator` respectively. The original and shared CoD readers agree, including the later tree and the site of the first conflicting declaration.
+
+To separate the effect of a label from the effect of a continuation hint, run the readers on these six lines with LF endings. In a second build change only `Omit:DigitHint` to `Retain:DigitHint` in the shared operator reader.
+
+```text
+infixl 3!
+infixl 3 !
+infixl 3 (*x
+infixl 3 (* x
+infixr 4 ( * )
+x*y
+```
+
+| Byte | Original and shared CoD | CoD with Retain | Megaparsec 9.8.3 |
+| ---: | --- | --- | --- |
+| 8 | `(` | `(`, rank | `(`, digit |
+| 19 | `(` | `(` | `(` |
+| 32 | `)` | `)` | `)`, operator |
+| 46 | `)` | `)` | `)` |
+
+All four runs recovered and registered the operator at byte 59, then parsed `x*y` with it. Keeping a decimal hint changes only the adjacent miss at byte 8. Its name comes from the caller. It cannot supply the independent operator hint at byte 32. Comparing only error positions and the final tree would hide both choices.
+
+Run the [reproduction commands][adapter-run] at [the comparison revision][adapter-revision]. These observations used the first-stage booter. The experiment changes no public `pcl` entry.
 
 ## Conclusion
 
@@ -820,7 +892,9 @@ The two grammars were comparably local to edit when adding one alternative, chan
 
 **A typed callback removed both adapters for the counted payloads.** The rank reader reused it and dropped a temporary variable. CoD authors still coordinate the result storage, session, diagnostics and publication. The examples establish an improvement for a decimal followed by another action. The [span comparison](#what-if-the-result-is-a-span) shows why a second value type deserves its own test. The working callback with a named record also changed the lifetime of its storage. General parity with Megaparsec remains open.
 
-The [scoped rejection trial](#when-the-library-handles-rejection) lets a production bind an ordinary result while the combinator decides whether to retry. [Dynamic borrowing](#passing-a-record-or-installing-it) also preserved the caller’s live slots and restored the correct diagnostic context. It removed most context arguments from the two productions. Both ways of grouping the inputs cost more lines once we included the adapters and runner. A useful next comparison would measure how much of that setup a second independent grammar can reuse.
+The [scoped rejection trial](#when-the-library-handles-rejection) lets a production bind an ordinary result while the combinator decides whether to retry. [Dynamic borrowing](#passing-a-record-or-installing-it) also preserved the caller’s live slots and restored the correct diagnostic context. It removed most context arguments from the two productions. Both ways of grouping the inputs cost more lines once we included the adapters and runner.
+
+[Sharing two operations across grammars](#what-a-second-grammar-can-reuse) gave the authors one place to maintain decimal and exact-token reads. The local adapters still unpacked the borrowed context. The second grammar also had to preserve commitment explicitly. The combined source grew. The operator reader preserved its earlier diagnostics, including three differences from Megaparsec on the recovery input. Sharing the entire context across a module boundary remains an open experiment.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -991,3 +1065,19 @@ The [scoped rejection trial](#when-the-library-handles-rejection) lets a product
 [view-check]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/check.sh
 [view-driver]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/check.sh
 [view-fixtures]: https://github.com/e-wrks/cod-effects/tree/6719bea3e825dd2bb7a8e1b1a197c7412997f915/papers/examples/dependent-rules
+[adapter-tokens]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/Tokens.cod
+[adapter-manifest]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/manifest.diff
+[adapter-methods]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/methods.diff
+[adapter-operators]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/operators.diff
+[adapter-inherit]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/inherit.diff
+[adapter-provider]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/trials/ProviderTest.cod
+[adapter-knowhow]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-2/knowhow/views/README.md
+[adapter-input]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/transfer-manifest/authoring/entry/trials/View.cod
+[adapter-haskell]: examples/grammar-authoring/Operators.hs
+[adapter-report]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/README.md#cost-at-the-actual-edit-sites
+[adapter-misses]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/recovery.input
+[adapter-output]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/recovery.expected
+[adapter-hs-output]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/recovery.hs.expected
+[adapter-run]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/README.md#reproduce
+[adapter-revision]: https://github.com/e-wrks/cod-seed/commit/ccda2436995f76654d113d278f6216cfcc41d253
+[adapter-split]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/trials/split.sh
