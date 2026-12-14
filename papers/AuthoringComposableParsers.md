@@ -4,7 +4,7 @@ Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtu
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compare a public CoD parser with Megaparsec 9.8.3 on a language where a declaration changes how later expressions group. Both readers matched 34 statements before and after an extension. Each author added one production and changed one choice. A difference emerged in error reporting. The Haskell reader’s recursive rule retains the two operators that disagree. The CoD library reports the second, leaving the grammar author to reconstruct the first. A separate experiment puts the choice of a recursive list policy in the calling production. The broader comparison of authoring effort remains open.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compare a public CoD parser with Megaparsec 9.8.3 on a language where a declaration changes how later expressions group. Both readers matched 34 statements before and after an extension. Each author added one production and changed one choice. A difference emerged in error reporting. The Haskell reader’s recursive rule retains the two operators that disagree. The original CoD library reports the second, leaving the grammar author to reconstruct the first. A revised library returns both directly, removing a second scan from the grammar. Other edits show how a separator affects the expected set and how a label controls recovery. The broader comparison of authoring effort remains open.
 
 ## A declaration changes the next expression
 
@@ -208,7 +208,32 @@ a <=> f(b <=> c) ** d <=> e
 
 The last `<=>` at byte 50 conflicts with the occurrence at byte 30. The declaration at byte 9 explains the rule. The closer occurrence inside `f` belongs to another expression. The higher precedence of `**` makes `f(b <=> c) ** d` the right operand of the first `<=>` on that line.
 
-The Haskell rule passes the earlier token to `climb`, so `Clash` can return it directly. The CoD [expression loop][loop] reports the offending span. To recover the earlier one, the baseline author wrote [a backward scan][cod-conflict] that skips balanced parentheses and tighter operators. This works in the reduced alphabet. Quoted text containing parentheses would complicate the scan. A useful library improvement would give the grammar both occurrences at the point of conflict and preserve the expected items used by existing callers.
+The Haskell rule passes the earlier token to `climb`, so `Clash` can return it directly. The CoD [expression loop][loop] reports the offending span. To recover the earlier one, the baseline author wrote [a backward scan][cod-conflict] that skips balanced parentheses and tighter operators. This works in the reduced alphabet. Quoted text containing parentheses would complicate the scan. The expression loop has already made this decision. Can it share the evidence with the grammar?
+
+### What the library can return directly
+
+The [revised entry][sites] gives the author a span for the earlier occurrence. The ordinary token still describes the offending use. The loop clears the extra span at entry and fills it only for an associativity conflict. On the right of a right-associative operator, the current operand remembers the operator that set its precedence threshold. After a left reduction, the direct child still has the operator that introduced that operand. Reading the two offsets there avoids another walk and leaves the existing diagnostic construction intact.
+
+Two [extra calls][ten] exercise the distinction. Here `**` associates right and `+` associates left at the same rank.
+
+| Input | Offending use | Earlier use |
+| --- | --- | --- |
+| `f(a ** b, c ** d + e)` | `+` at 117 | `**` at 112 in the second argument |
+| `f(a + b, c + d ** e)` | `**` at 137 | `+` at 133 in the second argument |
+
+The [candidate reader][candidate] passes one additional span through its expression rule. Its scanner, token type and tree constructors stay unchanged. This removes the application’s backward scan, including its assumptions about how to skip parentheses. Authors who only need the offending site can still call the original entry.
+
+The [candidate extension][flat-edit] changes an import and the name of the combinator. The three alternatives now appear together.
+
+```cod
+    choice_of_three(
+        () => {{ declaration(table, input, run, issue, row) }},
+        () => {{ inherit(table, input, run, issue, row) }},
+        () => {{ parsed(table, input, run, issue, row, past) }},
+        run, issue);
+```
+
+The [helper][three] nests the same two ordered choices inside the library. This saves the author a nested callback and a repeated pair of arguments. It still gives the author a choice of a particular arity. In Haskell, inserting another `<|>` leaves the existing combinator and imports alone.
 
 ## Running and inspecting the comparison
 
@@ -237,7 +262,7 @@ The [baseline check][cod-check] in `cod-seed` builds the CoD reader before and a
 bash papers/examples/grammar-authoring/compare.sh /path/to/cod-before /path/to/cod-after
 ```
 
-We used GHC 9.10.3 with Megaparsec 9.8.3 and the [checked booter at 18d11f6][cod-booter] with the library in [119ffe1][cod-check]. All four builds matched 34 statements each. Both CoD builds also matched the [six additional rows][ties-expected] including the two conflict sites, a nested unknown operator and recovery into `ok()`. The [trace formatter][formatter] takes spelling slices from the source and renders the closing-parenthesis label as the reference literal. The comparisons establish agreement on these normalized observations. They leave diagnostic wording, stack behavior and throughput outside the measurement.
+We used GHC 9.10.3 with Megaparsec 9.8.3 and the [checked booter at 18d11f6][cod-booter] with the library in [119ffe1][cod-check]. All four builds matched 34 statements each. Both CoD builds also matched the [six additional rows][ties-expected] including the two conflict sites, a nested unknown operator and recovery into `ok()`. The [trace formatter][formatter] takes spelling slices from the source and renders the closing-parenthesis label as the reference literal. With the same compiler, both versions of the [candidate][candidate-check] passed the 34 statements and all [ten extra rows][ten]. The comparisons establish agreement on these normalized observations. They leave diagnostic wording, stack behavior and throughput outside the measurement.
 
 ## A separate paired comparison of recursive lists
 
@@ -279,9 +304,93 @@ The [list driver][list-runner] runs this smaller comparison against a built `cod
 bash papers/examples/grammar-authoring/lists.sh /path/to/cod-seed
 ```
 
+## Two edits to a second grammar
+
+The [manifest experiment][manifest-edits] separates two questions. Can one production use a number it has just read to decide how much input to consume? Can another production join an ordered choice without changing where the parser commits? The [first edit][limits-edit] includes the Haskell definitions and the CoD definitions. The [baseline patch][limits-base] puts the counting helper in the CoD grammar and expands the choices. The candidate promotes the helper to the public library. The same Haskell source serves both comparisons.
+
+### A number determines the next read
+
+```text
+frame first [4]:ABCD
+note short 3:界
+note zero 0:
+```
+
+A frame permits up to 65,535 bytes. A note permits three. The separator belongs to the grammar. In Haskell the reusable production receives the number parser itself.
+
+```haskell
+counted :: Parser Int -> Parser () -> String -> Parser (Span, ByteString)
+counted number separator item = do
+    size <- number
+    separator
+    spanned $ Bytes.pack . map (toEnum . fromIntegral) <$> count size (label item (satisfy (ascii (/= '\n'))))
+```
+
+In CoD, [`counted_line_bytes`][counted-line] reads a bounded decimal, calls a supplied separator and reads a span within the indexed line. The two callers specify their own limit and labels. `界` occupies three bytes. A zero count yields an empty span. On a short read the helper leaves the destination span unchanged. The grammar still has a named procedure for each body, and the helper requires a line index covering the start of the payload. The Haskell parser returns bytes as well as a span. A consumer of the CoD span needs the source revision.
+
+In Haskell, `limitedDecimal` includes trailing horizontal space. The CoD author passes the separator as a callback to the byte reader. Below are the Haskell rule and the [corrected CoD rule][corrected] with its adapter.
+
+```haskell
+note :: Int -> Parser Declaration
+note first = do
+    keyword (Bytes.pack "note")
+    name <- identifier "note name"
+    payload <- counted (limitedDecimal 3 "note length" "note exceeds 3 bytes") (void (byte ':')) "note byte"
+    past <- getOffset
+    pure (InlineFrame (Span first past) name payload)
+```
+
+```cod
+proc note_body(source:const SourceBytes in S, lines:const SourceLines in S, ref run:ParseSession in P,
+    issue:Diagnostic in P, ref payload:ByteSpan in N) -> void where {const owner S, owner P, const owner N} {
+    counted_line_bytes(() => {{
+        take_manifest_space(source, run);
+        continue_with(() => {{ expect_chunk(run, source, issue, ":"):void }}, run, issue):void
+    }},
+        run, source, lines, issue, payload, 3:UInt64, "note length", "note exceeds 3 bytes", "note byte"):void
+}
+
+export proc parse_note(source:const SourceBytes in S, lines:const SourceLines in S,
+    ref run:ParseSession in P, issue:Diagnostic in P, result:InlineFrame in N) -> bool
+    where {const owner S, owner P, const owner N} {
+    val start <- run.state.offset;
+    if (!read_keyword_name(source, run, issue, result.name, "note", "note name")) return false;
+    if (!continue_with(() => {{ note_body(source, lines, run, issue, result.payload) }}, run, issue)) return false;
+    result.declaration.first <- start;
+    result.declaration.past <- run.state.offset;
+    return true
+}
+```
+
+The original [15 rows][manifest-output] matched in all three readers. They distinguish `[12x]`, where the error at 201 still admits a longer length, from `[12 x]`, where only the closing bracket is expected at 218. **An additional input exposed a difference.** In [541d87c][limits-edit], `note a 1 :x` succeeds in Haskell and fails at the space in CoD. The first CoD note separator expected the colon immediately. With `note d 1 x`, Haskell expected a colon at `x`. The first CoD version stopped a byte earlier and still offered a length continuation. The space changes both the error offset and the expected set.
+
+The correction belongs in the separator. Consume horizontal space there and keep the colon inside `continue_with`. After a colon every byte counts. For example, `note leading 2 : x` has a two-byte payload consisting of a space and `x`. The [eight additional cases][separator-check] cover spaces, tabs, the two expected sets, an empty payload and a subsequent alias. Both the local and public counting helpers matched the [reference results][separator-output] with the corrected separator.
+
+### Adding and moving an alternative
+
+The [next edit][copy-edit] accepts `copy dispatch from notice` as another way to produce a frame reference. Both grammars add a production and a branch. The CoD author imports a keyword helper, writes into the existing reference draft and selects the alias result on success. This is a second use of `choice_of_three`. The [baseline][copy-base] expresses the same choice by nesting callbacks. Haskell adds `copyReference first` to a chain of alternatives that return the declaration directly.
+
+Only the inline frame head through `[` is speculative. Thus `frame dispatch = notice` can still select the alias branch. Once the bracket has been accepted, `frame bad [x] = notice` fails at byte 258 expecting a length. A later `copy` followed by junk fails at 320 and leaves the earlier alias intact. The [reordering edit][move-edit] moves the route before the copy branch. All three readers matched the 21 rows in both orders. The [driver][manifest-check] compares spans and diagnostics, including expected items and custom failures. It omits the unexpected text.
+
+## When a label also controls recovery
+
+```text
+cost base =
+cost fee =
+return subtotal+rate()
+```
+
+The strict grammar reports the empty initializers. The tooling grammar also needs a tree containing the later return. At the start of an initializer it may insert a zero-width `Missing` node if the parser consumed nothing, the error is at that same offset, the input is at LF or EOF and the expected set contains only the term label. A started expression such as `subtotal+` is ineligible.
+
+The [paired change][label-change] names the label once in each grammar. CoD exports `term_label()` from the module that reads the identifier. The [tooling rule][guard] imports it for `original.expects_only(Label:Expectation, term_label())`. Haskell uses a nonempty sequence of characters, converts it to a string for `label` and compares the failure against `Set.singleton (Label termLabel)`. Both approaches make the shared dependency explicit. Introducing the shared label touches two CoD modules. The Haskell reader defines both uses in one.
+
+The [edit test][label-check] changes `term` to `operand` at one grammar definition in each language. It updates the independent checks for the rendered text separately. The tooling trees keep missing children at 11 and 22, a later return spanning 23–45 and a third missing child at EOF in another input. With the old spelling deliberately left in the recovery guard, the strict errors stay the same but the tooling grammar loses all three children. A label used in an expected-set test is part of the recovery policy.
+
 ## Conclusion
 
-The existing public CoD library lets a grammar author make vocabulary changes visible at one point and extend the grammar as locally as the Megaparsec author in this example. Counting changed definitions alone misses two costs. The CoD edit repeats the session and diagnostic at a nested choice, and the baseline grammar reconstructs information the expression loop already had when it rejected a chain. The next comparison asks which of those costs the library can remove while preserving commitment, diagnostics and result lifetimes. The separate list trial shows how one policy moved back to the calling production. Authoring parity across [counted input][counted], [ordered alternatives][choices] and [tooling recovery][tooling] remains open.
+Both authors controlled publication at one point and added a declaration form by changing the same two parts of the grammar. Counting changed definitions alone misses two costs. The original CoD edit repeats the session and diagnostic at a nested choice, and the original grammar reconstructs information the expression loop already had when it rejected a chain. The revised loop eliminates that reconstruction. The same three-way choice simplifies two grammars, although the author still has to import a different combinator when a third branch appears.
+
+The [counted input][counted] and [ordered alternatives][choices] expose a recurring cost. A reusable CoD rule can take over the read or the choice while leaving a named callback, result draft or selection flag in the application. The [tooling recovery][tooling] edit shows a case where both authors can change a shared label in one place after naming the dependency. Whether the overall experience matches Megaparsec remains open.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -334,3 +443,24 @@ The existing public CoD library lets a grammar author make vocabulary changes vi
 [cod-check]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/README.md
 [formatter]: https://github.com/e-wrks/cod-seed/blob/119ffe142f6c3e6ca23aac79755741aadb05b420/workloads/level-3/operator-declarations/render.py
 [cod-booter]: https://github.com/e-wrks/cod-seed/commit/18d11f69fe7e09eb06ce5007e0692960e7a3b0c9
+[sites]: https://github.com/e-wrks/cod-seed/blob/5fabe7ef1d94f54a86e1cf1074980cae271fceb2/booter/library/pcl/Expressions.cod#L639-L672
+[ten]: https://github.com/e-wrks/cod-seed/blob/5fabe7ef1d94f54a86e1cf1074980cae271fceb2/workloads/level-3/operator-declarations/ties.expected
+[candidate]: https://github.com/e-wrks/cod-seed/blob/5fabe7ef1d94f54a86e1cf1074980cae271fceb2/workloads/level-3/operator-declarations/Reader.cod#L212-L234
+[flat-edit]: https://github.com/e-wrks/cod-seed/blob/5fabe7ef1d94f54a86e1cf1074980cae271fceb2/workloads/level-3/operator-declarations/inherit.diff
+[three]: https://github.com/e-wrks/cod-seed/blob/5fabe7ef1d94f54a86e1cf1074980cae271fceb2/booter/library/pcl/Choice.cod#L260-L265
+[candidate-check]: https://github.com/e-wrks/cod-seed/blob/5fabe7ef1d94f54a86e1cf1074980cae271fceb2/workloads/level-3/operator-declarations/README.md
+[manifest-edits]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/README.md
+[limits-edit]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/limits.diff
+[limits-base]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/baseline-limits.diff
+[manifest-output]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/changes.expected
+[copy-edit]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/copy.diff
+[copy-base]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/baseline-copy.diff
+[move-edit]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/reorder.diff
+[manifest-check]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/workloads/level-3/transfer-manifest/authoring/check.sh
+[counted-line]: https://github.com/e-wrks/cod-seed/blob/541d87c86fb8ee1e1b7a372253e126daff33c9b6/booter/library/pcl/ByteStream.cod#L287-L303
+[label-change]: https://github.com/e-wrks/cod-seed/commit/b2e04bfcef7925c0cb9914d9d7c23fad9c25c649
+[guard]: https://github.com/e-wrks/cod-seed/blob/b2e04bfcef7925c0cb9914d9d7c23fad9c25c649/workloads/level-3/fixity-expressions/Tooling.cod#L21-L30
+[label-check]: https://github.com/e-wrks/cod-seed/blob/b2e04bfcef7925c0cb9914d9d7c23fad9c25c649/workloads/level-3/fixity-expressions/check-terms.sh
+[corrected]: https://github.com/e-wrks/cod-seed/blob/343222b2311a2588e70fab3514b7aeb164b6ba90/workloads/level-3/transfer-manifest/authoring/limits.diff
+[separator-check]: https://github.com/e-wrks/cod-seed/blob/343222b2311a2588e70fab3514b7aeb164b6ba90/workloads/level-3/transfer-manifest/authoring/trivia.manifest
+[separator-output]: https://github.com/e-wrks/cod-seed/blob/343222b2311a2588e70fab3514b7aeb164b6ba90/workloads/level-3/transfer-manifest/authoring/trivia.expected
