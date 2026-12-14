@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files]
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compare a public CoD parser with Megaparsec 9.8.3 on a language where a declaration changes how later expressions group. Both readers matched 34 statements before and after an extension. Each author added one production and changed one choice. A difference emerged in error reporting. The Haskell reader’s recursive rule retains the two operators that disagree. The original CoD library reports the second, leaving the grammar author to reconstruct the first. A revised library returns both directly, removing a second scan from the grammar. Other edits show how a separator affects the expected set and how a label controls recovery. The broader comparison of authoring effort remains open.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3, including the code that carries parse results, publishes a declaration and recovers from failure. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Passing a parsed value to the next rule remained more involved in CoD. The two byte-counting rules still needed separate named adapters and explicit output storage. These cases support a claim about the locality of particular edits. They leave a gap in the everyday work of composing dependent rules.
 
 ## A declaration changes the next expression
 
@@ -294,7 +294,7 @@ if (opener == (Present:OptionalMatch)) {
 
 The CoD fragment ends at the decision. The [typed builder][builder] still supplies three actions to start an argument list, append a child and build a call. Other actions build terms, groups and binary expressions. A reader must follow those definitions to see where a `Call` comes into existence. Megaparsec keeps the children, delimiter, final span and node construction together. In return, the CoD loop can suspend the enclosing expression without asking the grammar author to write a resumption procedure.
 
-The prototype records the policy on **each pending list**. Before the first argument, either policy admits an empty list. After a comma, only the permissive policy allows an empty failure followed by a real closing token to finish the list. No child is appended on that path. A consumed failure inside an argument still propagates. Reusing a level for another list resets its policy. A single global flag would have to restore the outer decision after `strict(f(x,),y)` and `f(strict(x),)`.
+The [revised library][list-policy] records the policy on **each pending list**. Before the first argument, either policy admits an empty list. After a comma, only the permissive policy allows an empty failure followed by a real closing token to finish the list. No child is appended on that path. A consumed failure inside an argument still propagates. Reusing a level for another list resets its policy. A single global flag would have to restore the outer decision after `strict(f(x,),y)` and `f(strict(x),)`.
 
 The [19-line fixture][lists] exercises both nesting orders, reuse at sibling depth, whitespace, bad commas, a missing operand and a later declaration. The original strict grammar publishes three declarations and recovers sixteen errors. The mixed grammar publishes nine and recovers ten. Both reject `f(x,,y)`. In the strict version the next item must be a term. In the permissive version the failing position also admits a closing parenthesis. The error therefore exposes the choice of policy even on a line that fails in both versions.
 
@@ -386,11 +386,49 @@ The [paired change][label-change] names the label once in each grammar. CoD expo
 
 The [edit test][label-check] changes `term` to `operand` at one grammar definition in each language. It updates the independent checks for the rendered text separately. The tooling trees keep missing children at 11 and 22, a later return spanning 23–45 and a third missing child at EOF in another input. With the old spelling deliberately left in the recovery guard, the strict errors stay the same but the tooling grammar loses all three children. A label used in an expected-set test is part of the recovery policy.
 
+### An independent change of grouping
+
+The numeric grammar reads its operator vocabulary from a file. Changing [`left`][left-ops] to [`right`][right-ops] leaves the grammar alone. For `1 <+> 2 <+> 3`, the operation combines two values as `10 * left + right`. Left association gives 123 with the root operator at bytes 8–11. Right association gives 33 with the root at 2–5. In a [separate reentry test][reentry], both reduction callbacks start a fresh parse. The outer expression still reports its own exit at byte 11.
+
+## Where the authoring work remains
+
+The [side-by-side comparison][review] separates the cost of writing the library, setting up one grammar, editing a production and observing a run. We judge locality by which definitions have to change together. We judge composition by what the author has to pass between them. The two measures give different answers.
+
+| Change | What the evidence supports | What the CoD author still handles |
+| --- | --- | --- |
+| Add `operator (<+>)` | One new production and one choice in both readers | Change the import for a third alternative and write the result into a shared draft |
+| Cite both conflicting uses | The revised loop supplies the earlier site and removes a grammar-specific search | Pass a second span through the expression entry and interpret it on failure |
+| Choose the list policy | Once the loop supports the policy, each author selects it at the call opener | Supply the actions for starting, extending and finishing a typed argument list |
+| Read a dependent payload | One helper implements both limits and leaves the old span intact on failure | Provide the line index, storage, separator and a named adapter for each body |
+| Add an alias and move it | The two branch orders preserve commitment and publication | Set the selected kind and coordinate the drafts until the terminator succeeds |
+| Rename the term label | After sharing the definition, a single edit preserves both recovery policies | Keep the diagnostic expectation and recovery guard tied to that definition |
+
+### One-time work and repeated work
+
+The candidate changes four [library files][pcl-library]. The list policy adds a field to `ExpressionStep`. The loop initializes it to false, so callbacks that only set the call flag and name boundary stay strict. Code constructing that record directly must initialize the new field. The conflict entry leaves `OperatorSpan` unchanged.
+
+In the same-file reader, the CoD grammar uses 88 lines for types and construction and 182 for tokens, expressions and statements. The Haskell source uses 14 and 89 respectively, including its own precedence climb. These counts include whitespace. They exclude imports, the file driver and output formatting. The [breakdown][work] identifies ten CoD signatures that state owner constraints. A reader can follow the active vocabulary through one table and can see which trees outlive a parse. Those benefits come with repeated arguments for the session, diagnostic and output, even in small rules.
+
+### What a wrong result tells the author
+
+We made one deliberately wrong edit in each implementation. These errors occur at different operations. The question is what information the author gets at the point of failure.
+
+| Edit | Diagnostic |
+| --- | --- |
+| Construct `ResultSlot[Row]` where [`parsed`][candidate] passes an expression slot | The checked booter rejects the call at `Reader.cod:221:9` with `operand checking failed (code 2)` |
+| Replace `maybe (Name name) id suffix` with `maybe name id suffix` in [`named`][hs] | GHC rejects `Operators.hs:83:21` and identifies expected `Expr` and actual `Token` |
+
+Both tools located a bad use. Only the second diagnostic told the author which two types to inspect. This is evidence about the tested compilers. Another [compiler limitation][work] affects the shape of the CoD rule. Passing `row.rank` directly as the decimal output in the continuation produced a runtime fault on `infixl 6 (<+>)` with the checked booter at 18d11f6. The working reader parses into a local integer and writes the field on success. We count that workaround as effort for authors using this compiler. Its status as a compiler finding is separate from the library comparison.
+
+### Limits of the comparison
+
+The [final verification][verification] retained the existing 25 cost, 36 numeric and 20 manifest observations. The strict and mixed list checks also passed with the revised library. Six expression shapes at depths 8 and 100,000 each spanned 64,496 sampled native stack bytes under a 512 KiB limit. This covers the typed expression loop and its bounded callbacks. On the missing-close input at depth 100,000, the result region retained 12,000,176 bytes even though only the following declaration survived. Returning to an earlier input offset and reclaiming a failed tree are separate operations.
+
 ## Conclusion
 
-Both authors controlled publication at one point and added a declaration form by changing the same two parts of the grammar. Counting changed definitions alone misses two costs. The original CoD edit repeats the session and diagnostic at a nested choice, and the original grammar reconstructs information the expression loop already had when it rejected a chain. The revised loop eliminates that reconstruction. The same three-way choice simplifies two grammars, although the author still has to import a different combinator when a third branch appears.
+The two grammars were comparably local to edit when adding one alternative, changing an operator’s associativity or renaming a shared label. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
 
-The [counted input][counted] and [ordered alternatives][choices] expose a recurring cost. A reusable CoD rule can take over the read or the choice while leaving a named callback, result draft or selection flag in the application. The [tooling recovery][tooling] edit shows a case where both authors can change a shared label in one place after naming the dependency. Whether the overall experience matches Megaparsec remains open.
+**For the dependent rules we tested, CoD still requires more coordination than Megaparsec.** In the [counted input][counted] and [ordered alternatives][choices], the author still coordinates callbacks, output storage and publication. The [tooling recovery][tooling] case shows why some of that information matters. A change to a label can change the resulting tree. A useful next experiment would keep the success path and the point of commitment together in one typed production, then use the same mechanism for a second result type. The separator and stale-label cases would expose a simplification that silently changed recovery.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -464,3 +502,11 @@ The [counted input][counted] and [ordered alternatives][choices] expose a recurr
 [corrected]: https://github.com/e-wrks/cod-seed/blob/343222b2311a2588e70fab3514b7aeb164b6ba90/workloads/level-3/transfer-manifest/authoring/limits.diff
 [separator-check]: https://github.com/e-wrks/cod-seed/blob/343222b2311a2588e70fab3514b7aeb164b6ba90/workloads/level-3/transfer-manifest/authoring/trivia.manifest
 [separator-output]: https://github.com/e-wrks/cod-seed/blob/343222b2311a2588e70fab3514b7aeb164b6ba90/workloads/level-3/transfer-manifest/authoring/trivia.expected
+[review]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/operator-declarations/Authoring.md
+[work]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/operator-declarations/Authoring.md#work-outside-the-rule
+[verification]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/operator-declarations/Authoring.md#verification-boundaries
+[left-ops]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/authored-operators/left.operators
+[right-ops]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/authored-operators/right.operators
+[reentry]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/workloads/level-3/authored-operators/CheckPublicExit.cod
+[list-policy]: https://github.com/e-wrks/cod-seed/commit/92c6484088efb4e25dcff167aa5f610d2c8665f1
+[pcl-library]: https://github.com/e-wrks/cod-seed/tree/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl
