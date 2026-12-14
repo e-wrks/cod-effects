@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Supply a local cod-seed repository containing the round-two revision.
 set -euo pipefail
-repo=${1:?usage: check.sh /path/to/cod-seed}
+repo=${1:?usage: check.sh /path/to/cod-seed [path/to/cod-booter]}
+if [[ $# -ge 2 ]]; then booter=$(realpath "$2"); fi
 here=$(dirname "$(realpath "$0")")
 stage=$(mktemp -d "${TMPDIR:-/tmp}/pcl-dependent.XXXXXXXX")
 trap 'rm -r -- "$stage"' EXIT
@@ -17,3 +18,10 @@ ghc -v0 -Wall -Werror -O0 -package megaparsec-9.8.3 -outputdir "$stage" \
 "$stage/probe" > "$stage/observed"
 diff -u "$here/probe.expected" "$stage/observed"
 echo "Dependent rule observations matched"
+
+if [[ $# -ge 2 ]]; then
+    "$booter" --check-declarations "$here/Rewind.cod"
+    "$booter" --run "$here/Rewind.cod" > "$stage/rewind"
+    diff -u <(printf '%s\n' 99 0 1 1) "$stage/rewind"
+    echo "CoD exit and rewind observations matched"
+fi

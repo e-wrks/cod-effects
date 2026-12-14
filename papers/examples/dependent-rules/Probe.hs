@@ -5,7 +5,7 @@ import Control.Monad (forM_)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
 import Reference (Declaration(..), Parser, Span(..), byte, declaration,
-                  frameName, inlineFrame, lexeme, note)
+                  frameName, inlineFrame, lexeme, limitedDecimal, note)
 import System.Exit (die)
 import Text.Megaparsec (errorBundlePretty, errorOffset, getOffset, observing, runParser, try)
 
@@ -49,3 +49,14 @@ main = do
     probe "overflow" readNote (C.pack "note n 4:ABCD")
     probe "trailing-rule" readNote (C.pack "note n 1:xy")
     probe "trailing-statement" ("accepted" <$ declaration) (C.pack "note n 1:xy")
+
+    -- A matched control for Rewind.cod. Check the fallback's entry offset
+    -- as well as the final cursor, since both arms can consume one byte.
+    let number = limitedDecimal 3 "count" "too large"
+        first = Nothing <$ try number
+        second = Just <$> getOffset <* byte '4'
+        observeChoice = (,) <$> (first <|> second) <*> getOffset
+    case runParser observeChoice "rewind" (C.pack "4") of
+        Left failure -> die (errorBundlePretty failure)
+        Right (Just 0, 1) -> pure ()
+        Right observed -> die ("unexpected rewind offsets " ++ show observed)

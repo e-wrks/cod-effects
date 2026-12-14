@@ -4,7 +4,7 @@ Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtu
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3, including the code that carries parse results, publishes a declaration and recovers from failure. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Passing a parsed value to the next rule remained more involved in CoD. The two byte-counting rules still needed separate named adapters and explicit output storage. These cases support a claim about the locality of particular edits. They leave a gap in the everyday work of composing dependent rules. A follow-up experiment shows how changing the scope of a single rewind can change which rule gets to use a parsed value.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3, including the code that carries parse results, publishes a declaration and recovers from failure. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Passing a parsed value to the next rule remained more involved in CoD. The two byte-counting rules still needed separate named adapters and explicit output storage. These cases support a claim about the locality of particular edits. They leave a gap in the everyday work of composing dependent rules. In a follow-up experiment the rule returned an integer on success and invoked a scoped exit on failure. Moving that exit outside a rewind caused the parser to skip a valid alternative.
 
 ## A declaration changes the next expression
 
@@ -470,7 +470,30 @@ Run the [driver][dependent-check] with a local `cod-seed` repository containing 
 bash papers/examples/dependent-rules/check.sh /path/to/cod-seed
 ```
 
-The driver takes a private archive, applies the same paired edit as the [manifest comparison][corrected] and exports the resulting Haskell rules to the observer. GHC 9.10.3 matched [15 expected observations][dependent-results]. These are reference observations. The new CoD API comparison is pending.
+The driver takes a private archive, applies the same paired edit as the [manifest comparison][corrected] and exports the resulting Haskell rules to the observer. GHC 9.10.3 matched [15 expected observations][dependent-results]. The comparison with the revised CoD productions is in progress.
+
+### A scoped exit can skip a rewind
+
+One attractive interface lets the author write `val size <- number(run, source, issue)` and use `size` in the next statement. To return an ordinary integer on success, the [CoD experiment][rewind] sends failure to a [bottom-returning here symbol][here-exit]. The caller installs the destination of that exit. Which caller should it be?
+
+Take the single byte `4`. The first alternative tries a decimal bounded by three, with permission to rewind. The decimal consumes the digit and reports overflow at offset one. The second alternative accepts the literal `4`. In the [Megaparsec control][dependent-probe], `try` lets that alternative start at zero and finish at one.
+
+The CoD test uses the same [decimal reader][rewind-number] in all four cases. It checks the second alternative’s entry offset because both success and committed failure leave the final cursor at one.
+
+| Where the first alternative handles the failed read | What the caller observes | Output |
+| --- | --- | --- |
+| The exit returns from the caller of `ordered_choice` | Neither the rewind nor the choice gets control back | 99 |
+| The exit returns from a guard around `attempt` | The choice sees a consumed failure at one and skips the second alternative | 0 |
+| The exit returns from a guard inside `attempt` | The rewind runs and the second alternative matches from zero | 1 |
+| The reader reports failure by returning normally | The same match succeeds from zero | 1 |
+
+[`attempt`][rewind-attempt] restores the saved state after its child returns. A guard around the whole first alternative still allows a return past that step. The [choice][rewind-choice] then acts on the failure it actually received. For the exit to work here, the author has to place its guard inside the innermost combinator that needs to inspect the failure. Adding a rewind to a working choice can change where that guard belongs. We therefore kept ordinary failure returns for the next experiment, where a successful read supplies its value to a lexical callback.
+
+To repeat both controls, pass a booter with its matching library as the second argument. We used the [checked booter][cod-booter] with the [round-two library][pcl-library].
+
+```sh
+bash papers/examples/dependent-rules/check.sh /path/to/cod-seed /path/to/cod-booter
+```
 
 ### How to judge a change
 
@@ -482,7 +505,7 @@ The starting point is the existing [CoD parser contract][pcl]. Preserve the dist
 
 The two grammars were comparably local to edit when adding one alternative, changing an operator’s associativity or renaming a shared label. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
 
-**For the dependent rules we tested, CoD still requires more coordination than Megaparsec.** In the [counted input][counted] and [ordered alternatives][choices], the author still coordinates callbacks, output storage and publication. The [tooling recovery][tooling] case shows why some of that information matters. A change to a label can change the resulting tree. The new reference probe shows that a wider rewind can conceal a committed failure even when valid payloads still parse. The next comparison asks whether CoD can keep that boundary clear while making typed values easier to pass between rules.
+**For the dependent rules we tested, CoD still requires more coordination than Megaparsec.** In the [counted input][counted] and [ordered alternatives][choices], the author still coordinates callbacks, output storage and publication. The [tooling recovery][tooling] case shows why some of that information matters. A change to a label can change the resulting tree. The reference probe shows how a wider rewind can conceal a committed failure. The [scoped exit experiment](#a-scoped-exit-can-skip-a-rewind) shows the converse risk. An outward return can suppress a requested rewind and turn a recoverable choice into a committed failure. The open question is how much authoring work a typed success callback can remove while preserving ordinary failure returns.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -568,3 +591,8 @@ The two grammars were comparably local to edit when adding one alternative, chan
 [dependent-probe]: examples/dependent-rules/Probe.hs
 [dependent-check]: examples/dependent-rules/check.sh
 [dependent-results]: examples/dependent-rules/probe.expected
+[rewind]: examples/dependent-rules/Rewind.cod
+[here-exit]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#bottom-returning-here-symbols
+[rewind-number]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl/ByteStream.cod#L189-L235
+[rewind-attempt]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl/Choice.cod#L11-L28
+[rewind-choice]: https://github.com/e-wrks/cod-seed/blob/16e6c8ef4ef45ce07109890c087a9f0ba60be8ce/booter/library/pcl/Choice.cod#L213-L237
