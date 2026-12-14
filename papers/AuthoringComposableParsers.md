@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. We then asked whether a parser can return an ordinary typed value on success and keep failure handling inside the library. An outward return could skip a requested rewind. Nesting installations of one exit inside the combinators preserved the rewind and let the author bind a number directly. The trial covers forward reads with explicit rewinds. Passing context through the complete grammar and its runner still took more arguments than in the earlier shared production.
+How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Nesting installations of one synchronous exit inside the combinators preserved a requested rewind and let the author bind a number directly. The trial covers forward reads with explicit rewinds. We then tested dynamic borrowing of a group of lexical slots. Two productions went from 43 context arguments to three. Including the adapters and runner, the complete edit grew from 81 to 105 lines.
 
 ## A declaration changes the next expression
 
@@ -669,7 +669,7 @@ As in the [first count](#binding-the-number-in-the-production), argument counts 
 
 Two [smaller programs][entry-limits] stopped before a full comparison. A [lexical record][entry-view] grouped the source in S with the session and diagnostic in P. The [checked booter][cod-booter] rejected allocation authority through P at the reader. [Passing the writable diagnostic separately][explicit-issue] got past that check. Declaration checking then stopped at the session projection and hosting rejected the lexical record result. A [regional pair][entry-pair] containing just the session and diagnostic stopped at the product storage check.
 
-These compiler results leave the value of bundling open. An [owner argument in a lexical record][entry-storage] carries identity. A reader also needs [authority][entry-authority] to allocate diagnostics. The trial kept those checks and the independent source lifetime. A comparison of supported bundles would have to include construction, projection and authority at each call.
+An [owner argument in a lexical record][entry-storage] carries identity. A reader also needs [authority][entry-authority] to allocate diagnostics. The [later comparison](#passing-a-record-or-installing-it) includes construction, projection and authority checks under a revised contract.
 
 ### Repeating the control
 
@@ -756,9 +756,63 @@ The [borrowing experiment][borrow-report] held the rejection mechanism fixed. A 
 
 There is a limit to that result. The working code read and wrote the symbols in the installing procedure. [Moving those operations into a called rule][borrow-across] failed the booter’s check for a borrowed input. The [grouped session and diagnostic][borrow-group] stopped at the declaration. A [lexical record holding only the indexed input][borrow-index] stopped at owner checking and at result delivery in the two commands. Run the [comparison script][borrow-tests] in the built checkout at [the borrowing revision][borrow-rev] to repeat these observations.
 
-**Open design question.** Could a single dynamic binding borrow a lexical record for the duration of a parse? [CoD v0.4.0][borrow-decl] can constrain grouped objects to one region. Independently declared references do not establish shared owners. The [proposed reader][borrow-proposal] would lend the source and index under S and the session and diagnostic under P together. Allocation in P would still require the caller’s authority. At a nested failure, the inner reader must remain available while the combinator handles rejection. Restoring the outer reader too soon could put the inner diagnostic in the wrong run.
+[CoD v0.4.0][borrow-decl] can constrain grouped objects to one region. Independently declared references do not establish shared owners. The [first sketch][borrow-proposal] proposed a separate lending clause and seven adapters. The next trial uses the existing owner declarations and five adapters.
 
-The sketch moves the four context names out of both productions. It adds setup and seven adapters that project the relevant fields. No full grammar with implicit context ran. Whether those changes justify a language feature remains open.
+## Passing a record or installing it
+
+Does a grammar get easier to change when a rule can borrow the current parser through its dynamic scope? We kept the rejection code, underlying readers and public entry points fixed. The [explicit version][view-explicit] passes a lexical record to each rule. The [dynamic version][view-dynamic] installs it once around the chosen production. Both keep the limit and output explicit.
+
+```cod
+view Parser[owner S, owner P] {
+    const ref source:const SourceBytes in S,
+    const ref lines:const SourceLines in S,
+    const ref run:ParseSession in P,
+    const ref issue:Diagnostic in P,
+}
+
+view symbol @parser:Parser[S,P] where {const owner S, owner P}
+```
+
+Under the [working specification after v0.4.0][view-contract], `effect @parser = p` borrows the caller’s slots as a group. The session binding is fixed. Its target is writable. That component [qualifies P][view-grant] for allocation through a writable record, and the caller must supply the authority. The source and line index remain readonly in S. The output in N can survive the run.
+
+Here is the same dependent step in the two note productions, with separators omitted where the language permits. Both versions take the first space after the colon as payload in `note a 1 : x`. The trailing `x` prevents publication.
+
+| Explicit view | View symbol |
+| --- | --- |
+| `val size <- number(p, maximum, "note length", "note exceeds 3 bytes")` | `val size <- number(maximum, "note length", "note exceeds 3 bytes")` |
+| `space(p)` | `space()` |
+| `token(p, ":")` | `token(":")` |
+| `bytes(p, result.payload, size, "note byte")` | `bytes(result.payload, size, "note byte")` |
+
+### Where the arguments went
+
+| Source counted | [Separate inputs][reject-rules] | [Explicit view][view-explicit] | [View symbol][view-dynamic] |
+| --- | ---: | ---: | ---: |
+| Whole records passed in the two production bodies | 0 | 14 | 0 |
+| Individual context arguments in those bodies | 43 | 3 | 3 |
+| Individual context arguments inside adapters | 3 | 15 | 15 |
+| Lines from the first adapter through the last production | 31 | 46 | 46 |
+| Complete lines including declarations, adapters and runner | 81 | 102 | 105 |
+
+Count each written argument once. The three remaining arguments in the frame pass the session to `rewind` and the session and diagnostic to `described`. Both view versions collect the other projections in adapters for names, spaces, tokens, payloads and numbers. Line counts include blanks and exclude the same 84 lines of rejection support. The [full comparison][view-report] separates setup from each rule. The paired Megaparsec section uses 33 lines for the two productions and four helpers. Its two productions take seven lines each. Both CoD view versions take eight and fourteen.
+
+Moving from a view parameter to a symbol removes fourteen arguments and seven corresponding formal parameters. It adds a declaration and an installation. Moving from separate inputs to either view also changes how much code the adapters share. We cannot attribute that entire difference to dynamic scope.
+
+### What restoration preserves
+
+The [nested reader][view-reentry] parses `2` and starts a separate run on `4x`. Both cursors reach byte one. The inner reader must report count and end of input. After the inner installation ends, the outer reader must still report count and colon. Comparing just offsets would miss a diagnostic delivered to the wrong run. The test also crosses an installation with a synchronous rejection and a real assertion, then forces the outer region to move before the colon check.
+
+The [replay control][view-replay] gives a sharper test of slot identity. It captures a handler, advances its cursor to one and installs a different cursor at zero. To discriminate a saved slot from a copy made at shadowing, change the original *while hidden*. In the inner scope replace the assertion that expects one from `perform` with these three statements.
+
+```cod
+it.offset <- 2:UInt64;
+assert (perform @read()) == 2:UInt64;
+assert (behave @read()) == 0:UInt64
+```
+
+Both installed booters passed the assertions and printed two after restoration. Replay read the current contents of the original slot. The intervening call left the inner selection intact.
+
+The [two new readers][view-report] matched the 15 probes, the three edits with 15, 21 and 21 statements, eight trivia cases per edit and the original 20 integrated observations. Run [the slot and movement checks][view-check] and [the grammar driver][view-driver] at [the tested revision][view-revision] with the [pinned reference inputs][view-fixtures]. The booter trial uses a local symbol and up to two distinct owner substitutions. It leaves imported view symbols and the cost of sharing adapters across independent grammars open.
 
 ## Conclusion
 
@@ -766,7 +820,7 @@ The two grammars were comparably local to edit when adding one alternative, chan
 
 **A typed callback removed both adapters for the counted payloads.** The rank reader reused it and dropped a temporary variable. CoD authors still coordinate the result storage, session, diagnostics and publication. The examples establish an improvement for a decimal followed by another action. The [span comparison](#what-if-the-result-is-a-span) shows why a second value type deserves its own test. The working callback with a named record also changed the lifetime of its storage. General parity with Megaparsec remains open.
 
-The [scoped rejection trial](#when-the-library-handles-rejection) puts the decision to retry back in the combinator and lets a production bind an ordinary result. The earlier counterexample located the required return destination. The library can supply that destination in these grammars. Sharing a production still saved more repeated arguments. A direct expression of data dependence and an economical way to pass context are separate design questions. The [borrowing control](#what-does-a-nested-parse-borrow) establishes restoration for two scalar loans. It leaves the cost of a complete borrowed context unmeasured.
+The [scoped rejection trial](#when-the-library-handles-rejection) lets a production bind an ordinary result while the combinator decides whether to retry. [Dynamic borrowing](#passing-a-record-or-installing-it) also preserved the caller’s live slots and restored the correct diagnostic context. It removed most context arguments from the two productions. Both ways of grouping the inputs cost more lines once we included the adapters and runner. A useful next comparison would measure how much of that setup a second independent grammar can reuse.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -926,3 +980,14 @@ The [scoped rejection trial](#when-the-library-handles-rejection) puts the decis
 [borrow-proposal]: https://github.com/e-wrks/cod-seed/blob/27f1f13b42f6353709d3f21dec46d861f6863f24/workloads/level-3/transfer-manifest/authoring/reject/context/README.md#one-possible-design-for-review
 [borrow-decl]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#declaring-a-symbol-by-kind-or-by-type
 [borrow-rev]: https://github.com/e-wrks/cod-seed/commit/27f1f13b42f6353709d3f21dec46d861f6863f24
+[view-contract]: https://github.com/e-wrks/cod-lang/blob/32688b19c3649b34c69b875631a3fc70ea31ac05/spec/Calls.md#borrowing-a-lexical-record
+[view-grant]: https://github.com/e-wrks/cod-lang/blob/32688b19c3649b34c69b875631a3fc70ea31ac05/spec/Storage.md#owner-qualified-construction
+[view-revision]: https://github.com/e-wrks/cod-seed/commit/14b6c4472f2991671aa5a1e6a414fa87286b9a80
+[view-report]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/README.md
+[view-explicit]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/explicit/InlineFrame.cod
+[view-dynamic]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/dynamic/InlineFrame.cod
+[view-reentry]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/Reentry.cod
+[view-replay]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/Replay.cod
+[view-check]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/views/check.sh
+[view-driver]: https://github.com/e-wrks/cod-seed/blob/14b6c4472f2991671aa5a1e6a414fa87286b9a80/workloads/level-3/transfer-manifest/authoring/check.sh
+[view-fixtures]: https://github.com/e-wrks/cod-effects/tree/6719bea3e825dd2bb7a8e1b1a197c7412997f915/papers/examples/dependent-rules
