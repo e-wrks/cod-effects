@@ -1,16 +1,24 @@
-# Effectful Lambda — The Ultimate Trivially Composable Monad Library
+# Composing actions with the bundled `monad` library
 
-Read **`action[-> A] throwing X from F in O`** as “a computation I can run to obtain an A.” A Haskell reader can think of `request :: IO Quote`: holding the request gives the desk a computation, and executing it obtains the quote. In CoD the desk calls `request()`. The receiver lives in O, X bounds its checked failures, and F lists the dynamic bindings needed at invocation. A second call can obtain a different quote under a different tariff. [Reading the action type](protocol.md#reading-an-action-type)
+How can independent modules agree on a callable interface while choosing different ways to handle the same result? The [paper](../../papers/EffectfulLambda.md) studies what follows from the action contract and what the library must implement. This example tests that distinction with a shared set of operations.
 
-**Trivially composable** describes the work required of a monad author. The freight team writes its domain operations and declares their `throwing` and `from` effects. The audit team does the same for reporting. Those declarations are all either team contributes to composition. The shipping desk can immediately write `request >>= book >>= report`. Both teams use one implementation of `>>=` from a library written independently of them. [Freight declarations](surface/freight.cod) · [Audit declarations](surface/audit.cod) · [Shipment](shipping.cod)
+## What the library supplies
 
-The [bundled monad library](https://github.com/e-wrks/cod-seed/blob/b8e32bded808f9b383863e0a1a3b2fe472ecd216/booter/library/monad/__modu__.cod) declares `data (>>=)` with two `action` fields. Its factory selects two receivers in one owner. Its call method obtains the first field’s result and passes it to the second. Type parameters carry the two checked-exception sets and the two incoming-symbol sets. The library writes the union formula once for every compatible pair of actions. The desk writes `both(item, customer <|> supervisor)`. A failed stock check skips both approval checks, and a successful customer approval skips the supervisor. The same library exports unary composition (`·`) and ready-action mapping (`<$>` and `<&>`).
+The [working specification](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md#migration-from-v030) assigns `<&>` to source-first mapping and names conjunction `both`. In [v0.3.0](https://github.com/e-wrks/cod-lang/blob/v0.3.0/spec/libraries/Monad.md#operation-families), `<&>` meant conjunction. The local [historical source](surface/monad.cod) records that earlier interface. The client imports `"monad"` from the installed library.
+
+An `action[-> A] throwing X from F in O` is a computation that takes no arguments and produces an A on normal completion. Its receiver lives in O, X bounds its checked failures and F lists the dynamic bindings needed at invocation. Preparing the action selects the receiver. Invoking it twice under different bindings can produce different answers. [Reading an action type](protocol.md#reading-an-action-type)
+
+The authors of [freight](surface/freight.cod) and [audit](surface/audit.cod) supply operations and their invocation contracts. A third module writes [`request >>= book >>= report`](shipping.cod). Neither provider defines a sequencing method.
+
+The [bundled library](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/booter/library/monad/__modu__.cod) stores the two operands of `>>=` in typed action fields in one owner. It passes the first action’s normal result to the second. Its public contract combines both checked-exception ceilings and both sets of required bindings. A failed first call skips the second.
+
+A Boolean result exposes a different choice. With `source <&> mapper`, false reaches the mapper. With `both(source, policy)`, false skips the policy. The [Boolean control](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/workloads/level-2/monad-action-mapping/__main__.cod) distinguishes those outcomes. In the shipment’s `both(item, customer <|> supervisor)`, a false stock check skips both approval checks and a true customer approval skips the supervisor.
 
 The library defines `join` for a computation that selects another action. When the desk already has an issued report ID, `issued = pure(issued_id)` constructs a `pure[ReportId]` receiver in the field’s owner. Its one-argument constructor saves the ID and its niladic call operator returns it. In [`filing_for_quote`](shipping.cod), a low quote selects an issued report ID and a high quote selects a fresh filing. Calling `request >>= policy` obtains the quote and returns that selection. Calling `join(request >>= policy)` also invokes the selection. Only the fresh filing issues a report. The [engineering analysis](protocol.md#implementing-the-library) traces these declarations through separate compilation, receiver storage and invocation.
 
 The desk can also keep the selected report with `make pure[ref IssuedReport](desk.current) in desk`. If the desk switches to another report, the saved action still returns the original. Correcting that report changes the number seen by a later reader. An ID already saved with `pure(issued_id)` keeps its original number. [Report correction example](protocol.md#remembering-a-number-or-a-report)
 
-The [library-based shipment](shipment.cod) runs the written library for both pointer widths. The [explicit-call comparator](__main__.cod) uses ordinary products and explicit calls for the broader trace and finite-budget controls below.
+The [library client](shipment.cod) exercises the imported operators. The [explicit-call comparator](__main__.cod) uses ordinary products and calls to check a wider range of control and allocation behavior.
 
 ## Mapping an issued report
 
@@ -20,7 +28,7 @@ action shelved = (shelf_for_batch · filing_batch) · reporting
 
 The two bound functions compose right to left. The outer composition passes the `BookingOutcome` to `reporting`, which issues one report under the current bindings. It then maps that ReportId to its shelf. Construction retains the two callable selections. The caller runs them by invoking `shelved(outcome)`.
 
-For a ready niladic action, `shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch` maps the ID returned by the shipment. If quotation fails, booking, reporting and mapping are skipped. Looking up a previously issued ID uses the direct call `shelf_for_batch(filing_batch(id))`. Report 171080 maps to batch 171 and shelf 17. [Shipment source](shipping.cod) · [Filing rules](audit.cod) · [Monad specification](https://github.com/e-wrks/cod-lang/blob/d92e60eb8f92f009ac221be5a97708853fe053d3/spec/libraries/Monad.md)
+For a ready niladic action, `shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch` maps the ID returned by the shipment. If quotation fails, booking, reporting and mapping are skipped. Looking up a previously issued ID uses the direct call `shelf_for_batch(filing_batch(id))`. Report 171080 maps to batch 171 and shelf 17. [Shipment source](shipping.cod) · [Filing rules](audit.cod) · [Monad specification](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md)
 
 ## What can you substitute?
 
@@ -34,14 +42,14 @@ Sometimes the policy needs one quote and *two uses of the remainder*. The runnab
 
 ## Run it
 
-From the repository root, use a hosted booter with the [bundled mapping and Boolean API](https://github.com/e-wrks/cod-seed/blob/b8e32bded808f9b383863e0a1a3b2fe472ecd216/booter/library/monad/__modu__.cod) and its companion Clang on PATH. The first command runs the shipment through that library. The second runs the explicit-call comparator.
+From the repository root, use a hosted booter with the [bundled mapping and Boolean API](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/booter/library/monad/__modu__.cod) and its companion Clang on PATH. The first command runs the shipment through that library. The second runs the explicit-call comparator.
 
 ```sh
 cod-booter --run applications/monad/shipment.cod
 cod-booter --run applications/monad/__main__.cod
 ```
 
-The shared-library run checks archiving, report correction and joined filing after backing growth. Both widths return the same shelf and preserve the original quote failure. The joined policy returns the saved ID 171080 or issues one new report for 171089. Only the fresh filing emits the report marker.
+The first command prints 31 lines. The direct calculation gives 17. On success each of two calls gives shelf 17, encoded together as 1717. A failed quote returns the original shipment ID 2. The correction checks each give 1. Joined selection returns 171080 for the saved action and 171089 for a new report. Only the latter emits marker 33 in that comparison.
 
 The [comparator entry](__main__.cod) runs the shipment twice, once with a 32-bit and once with a 64-bit region. The [executable graph](demo.cod) allocates each leaf and each binary composition as a real ADT with ordinary same-owner reference fields. It expands the calls explicitly for this shipment and its eligibility rule. The actual pricing, booking, reporting and predicate effects come from the same [freight](freight.cod) and [audit](audit.cod) procedures as in the library-based shipment. No preparation tool or generated input is required.
 
@@ -66,6 +74,6 @@ The identity-map control prints `33 171080 61` and `33 171080 33 171080` at each
 
 The final three runs at each width quote once and synchronously forward the caller’s filing body to the archive policy. The policy invokes it zero, one or two times before the supplying call returns. [Callable lifetimes](protocol.md#what-keeps-a-callable-usable-for-its-next-invocation) The traces are `21 0`, `21 33 271 271` and `21 33 271 33 172 271`. The last number is the highest batch filed, or zero when the policy declined. The [paper](../../papers/EffectfulLambda.md) uses this explicit remainder as a control for a proposed compiler-generated resumption.
 
-## Research question
+## What the runs establish
 
-The proposed paper thesis is that ordinary library authors can give these receivers their sequencing, mapping and invocation rules. Its first test is an imported sequencing operator whose call body and two action fields are visible in library source. The first production HLVM workload is an external `cod.grammar` read by the installed `pcl.cod` executor. A [two-writer grammar experiment](protocol.md#external-codgrammar-as-the-first-hlvm-workload) exercises new recursive compositions and an unsupported rule kind with an unchanged reader. The [paper draft](../../papers/EffectfulLambda.md) also studies delimited control and space use. Capturing the remainder of an arbitrary caller would require separate evidence. [Invocation laws](protocol.md#functor-and-the-mapped-receiver-type) · [CoD world preparation](https://github.com/e-wrks/cod-lang/blob/main/design/AheadOfTimeExecutionPreparation.md#selected-worlds-and-required-dynamic-context) · [Wadler, *Monads for functional programming*](https://homepages.inf.ed.ac.uk/wadler/papers/marktoberdorf/baastad.pdf)
+The bundled client shows how one operator definition serves actions from different modules. The comparator shows that an extra receiver can make construction fail even when invocations would agree. Neither run establishes that a precompiled library can accept every future action or capture an arbitrary caller’s continuation. The [paper](../../papers/EffectfulLambda.md#what-would-establish-the-thesis) describes the further evidence needed. [Invocation laws](protocol.md#functor-and-the-mapped-receiver-type) · [Independent-reader experiment](protocol.md#external-codgrammar-as-the-first-hlvm-workload)

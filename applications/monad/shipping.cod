@@ -47,7 +47,7 @@ array CorrectionNotes[UInt64]:UInt8
 region ReportDesk { ref current:IssuedReport, ptr notes:CorrectionNotes }
 data ReadReportNumber {}
 
-func const ReadReportNumber.(())(ref report:const IssuedReport in O) -> ReportId
+const func ReadReportNumber.(())(ref report:const IssuedReport in O) -> ReportId
     where {const owner O} {
     return report.number
 }

@@ -8,13 +8,13 @@ export data BookingLimit { ceiling:UInt64 }
 export data StockCheck { article:UInt64 }
 export data Preapproval { account:UInt64 }
 
-proc const QuoteRequest.(())() -> Quote throwing QuoteUnavailable from (@tariff, @print) {
+const proc QuoteRequest.(())() -> Quote throwing QuoteUnavailable from (@tariff, @print) {
     return price_shipment(self.shipment_id)
 }
 
-proc const BookingLimit.(())(price:Quote) -> BookingOutcome from (@print) {
+const proc BookingLimit.(())(price:Quote) -> BookingOutcome from (@print) {
     return book_at(self.ceiling, price)
 }
 
-proc const StockCheck.(())() -> bool from (@stock, @print) { return stocked(self.article) }
-proc const Preapproval.(())() -> bool from (@approval, @print) { return preapproved(self.account) }
+const proc StockCheck.(())() -> bool from (@stock, @print) { return stocked(self.article) }
+const proc Preapproval.(())() -> bool from (@approval, @print) { return preapproved(self.account) }

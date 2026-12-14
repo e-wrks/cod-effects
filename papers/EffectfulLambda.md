@@ -2,14 +2,16 @@
 
 ## Abstract
 
-How much must the author of an effectful computation implement before other modules can compose it? We propose a CoD library in which authors define their operations and declare their effects, and one library definition supplies monadic sequencing for compatible actions. In the role of Haskell’s `m a`, the type `action[-> A] throwing X from F in O` identifies the normal result, the checked exceptions, the dynamic bindings required on invocation, and the owner of the callable receiver. A composite stores its operands as action fields and combines their invocation requirements by set union. We derive the unit and associativity laws when the compared computations have the same observable preparation and allocation behavior. A finite owner budget supplies a counterexample to unrestricted substitution. A fixed-answer model of delimited control identifies the additional information needed to invoke a captured continuation. The proposed action syntax still awaits compiler support.
+Can one library compose independently authored operations while preserving their invocation contracts? In CoD, an action names its result, the checked exceptions it can raise, the dynamic bindings it requires and the owner of its receiver. A sequencing operator stores the selected receivers and combines their requirements. We examine how that interface supports distinct control rules. Mapping passes every normal result to a function, including false. Boolean conjunction can use the same false result to skip a second action. The checked booter runs examples of both rules using the bundled library.
+
+We derive unit and associativity laws under matching observations of preparation, allocation and invocation. A finite owner budget gives a counterexample to unrestricted substitution. A fixed-answer model of delimited control identifies the additional information needed to invoke a captured continuation.
 
 ## What does a monad author supply?
 
 For a shipment, `first` produces a quote and `next` accepts it. The library declares `data (>>=)` and constructs it in the actual owner of the operands. For every compatible pair it supplies this call method:
 
 ```cod
-proc const (>>=)[A, B, X1, X2, F1, F2].(())() -> B
+const proc (>>=)[A, B, X1, X2, F1, F2].(())() -> B
     throwing X1 | X2 from F1 | F2 {
     return self.next(self.first())
 }
@@ -27,21 +29,27 @@ The choice operator also depends on the operands’ protocol. A Boolean approval
 
 ## How does a pure function compose with an effectful expression?
 
-An archive has two rules that can change independently: `filing_batch : ReportId → FilingBatch` groups issued reports for filing, and `shelf_for_batch : FilingBatch → ArchiveShelf` assigns batches to shelves. A clerk retrieving a report already has its number. CoD’s function composition operator gives the clerk a function from that number to a shelf:
+The source signature determines what is left for the caller to supply. For an existing value, two functions compose directly. In the example, `filing_batch` maps a report ID to a batch and `shelf_for_batch` maps that batch to a shelf.
 
 ```cod
 (shelf_for_batch · filing_batch)(id)
 ```
 
-For unary functions, `(g · f)(x)` means `g(f(x))`. For these two capture-free functions a shared entry can apply the selected operations in order. A composition that retains a data receiver must preserve its owner-qualified callable kind. [Function composition](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#function-composition) Report 171080 belongs to batch 171 on shelf 17. Looking up that shelf needs only the number. At the issuing desk the input is a booking outcome and the report number does not exist yet. The clerk there needs *one* report issued under the current reporting destination, followed by the same shelf calculation. The two desks share both filing rules. Only one needs the effect of issuing a report.
+For unary functions, `(g · f)(x)` computes `g(f(x))`. The same operator can compose a function with a unary action. If `reporting` needs a booking outcome, the composite still accepts that argument. For an action that already has all its inputs, mapping transforms the normal result of the niladic invocation. [Operation families](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md#operation-families)
 
 ```cod
-action shelved = (shelf_for_batch · filing_batch) <$> report
+# One argument remains at invocation.
+action shelved = (shelf_for_batch · filing_batch) · reporting
+
+# All inputs are already selected.
+action ready = shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch
 ```
 
-Here `·` composes the two ordinary functions. `<$>` maps the resulting function over the normal result of `report`. The composite action still takes a `BookingOutcome`, still uses the selected reporting receiver in O, and still requires `@report_base` and `@print` when it runs. Its normal result is now an `ArchiveShelf`. If the source action fails, its departure skips the call to the mapper. The proposed source and its executable counterpart use the same two filing rules. [Shipment source](../applications/monad/shipping.cod) · [Ordinary CoD functions](../applications/monad/audit.cod)
+Calling `shelved(outcome)` or `ready()` on a successful path issues one report and computes its shelf. Only the second action has to obtain a quote. If quotation fails, the original exception reaches the caller and neither mapper runs. A normal report ID of 171080 gives shelf 17. [Action definitions](../applications/monad/shipping.cod) · [Filing functions](../applications/monad/audit.cod)
 
-Which substitutions does this interpretation permit? Compare `g <$> (f <$> report)` with `(g · f) <$> report` for these total, pure functions. Supply the same outcome and dynamic bindings to each successfully prepared action, starting with the same receiver state. Each issues one report and yields shelf 17. The filing trace records one issue in each run. During *preparation* the first expression constructs two mapping nodes and the second constructs one. An owner budget can distinguish constructions that agree on every subsequent call. Even the identity map can run out of storage after its source receiver has been prepared. Any proposed equality of computations must say whether it compares their invocation or the entire expression that constructs and invokes them. [Mapping laws and budget observations](../applications/monad/protocol.md#functor-and-the-mapped-receiver-type)
+**What happens when the source returns false?** A [Boolean control](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/workloads/level-2/monad-action-mapping/__main__.cod) selects the same source for `source <&> map_decision` and `both(source, policy)`. The source prints 10 on each call and returns false. The [mapper](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/workloads/level-2/monad-action-mapping/ReadyMapper.cod) assigns 41 to false. The policy would print 50 and return true. After a preparation marker of 1 the observed trace is `10 41 10 0`. The first invocation passes false to the mapper. The second skips the policy. The distinction comes from the [two library bodies](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/booter/library/monad/__modu__.cod). The type of the source alone cannot decide what to do with its result.
+
+**What can be substituted?** For a ready action `p` and total, observationally pure functions `f` and `g`, compare `p <&> f <&> g` with `p <&> (g · f)`. Once prepared with the same selections, each calls `p` once and applies `f` then `g` on success. The [explicit-call comparator](../applications/monad/demo.cod) checks the analogous two-stage and composed transformations on a unary reporting receiver. Each evaluation issues one report and yields shelf 17. Preparation can still distinguish the constructions. Even an identity map can exhaust its owner after the original receiver has been prepared. [Mapping laws and budget observations](../applications/monad/protocol.md#functor-and-the-mapped-receiver-type)
 
 ## When can the surrounding expression itself be a value?
 
@@ -162,7 +170,7 @@ The candidate design requirement is bounded additional **control space for arbit
 
 ## What would establish the thesis?
 
-For the library claim, compile the generic module independently of freight and audit. Add a new compatible action, invoke it through the original operator, and diagnose an unsupplied declared effect at the caller. Check that a continuation may return an action without running it. The handwritten shipment reproduces 134 observations at two owner widths. The checked booter at `9f166acc` still rejects the proposed operator data declaration. [Evidence and compiler work](../applications/monad/protocol.md#implementing-the-library)
+The [bundled client](../applications/monad/shipment.cod) exercises imported sequencing, mapping and selection of a further action with `join`. The [explicit-call comparator](../applications/monad/__main__.cod) supplies independent observations of effect order and allocation refusal. These runs establish behavior for the selected instances. To test separate compilation, hold the compiled library fixed, add a new compatible action and check both a successful call and rejection of a missing required binding. [Evidence and compiler work](../applications/monad/protocol.md#implementing-the-library)
 
 For the further control claim, translate a typed, fixed-answer `shift/reset` term to action receivers and read the generated control states back as terms. The nested-capture case must give 20, and a resumption that returns a function must still give 4 and 9 to its two later callers. A translation that matches the filing trace but fails either case loses a distinction the source language can express. The machine above explains these results for its stated fragment. CoD’s dynamic bindings, finite owner budgets and exclusive cleanup each add observations that a broader correspondence must preserve.
 
@@ -180,7 +188,7 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-A common action type makes composition a library operation. A new action author implements the operation and declares what a caller must supply. The sequencing method can then pass a normal result to the next receiver and expose the combined requirements to the caller. If that receiver selects a further action, `join` makes its invocation explicit. This is the sense in which composition is trivial for the author of a compatible action.
+The action interface separates two decisions. An operation author specifies the receiver and the requirements for invoking it. A library author decides how results control subsequent invocations. One sequencing method can serve independent providers because the stored fields retain the selected receivers and the public contract accounts for both stages. A particular call can skip a stage while its contract still covers that stage’s requirements. Mapping and conjunction make this distinction observable with the same Boolean source.
 
 The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. The fixed-answer model explains that behavior within its fragment. The compiler test still ahead is to compile the shared operator once, admit an independently defined action through its declared contract, and preserve these observable boundaries.
 
