@@ -8,7 +8,7 @@ Working paper · 14 December 2026 · [Research question and evidence](https://gi
 
 Can grammar authors compose recursive rules in CoD while the library bounds the native control stack and approaches the cost of handwritten parsing? We study three decisions together. Which calls can retire immediately? Where does unfinished work live? Which parts of a grammar can the implementation specialize without changing observable behavior?
 
-We establish a baseline for `pcl`, CoD’s parser combinator library. Two expressions of identical length, each with 64 binary operators, gave sampled stack address spans of 63,472 and 475,744 bytes. The path with the larger span requested fewer bytes from regions. A separate experiment with Megaparsec 9.8.3 shows how factoring a common prefix can change both commitment and the reported error. We give a conditional stack bound for a parser that stores unfinished work explicitly. In a small CoD grammar depths 8 and 100,000 gave the same sampled native stack span while the number of pending operations grew with depth. Whether the public combinators can achieve this behavior at competitive cost remains open.
+We compare two ways of implementing recursive expression parsing in CoD’s `pcl` library. Retiring a forwarding procedure saved 224 sampled stack bytes per level on one build. The enclosing parser still needed space for each unfinished call. A library loop stored those obligations explicitly. Its sampled native span stayed at 55,392 bytes from 8 to 100,000 nested calls, including recovery from a missing close. We give conditions for a stack bound and measure the storage the loop retained. Compiled Megaparsec 9.8.3 had a lower median time for parsing and verification on five of the six inputs. A prefix experiment shows why specializing the grammar must preserve commitment and diagnostic position together.
 
 ## Where recursion costs space
 
@@ -111,11 +111,11 @@ Here is the proposed reduction order for `f(g(x)^y^z)`. The column shows pending
 
 A missing final `)` must still diagnose the missing delimiter and withhold the incomplete call. The recovery policy decides whether to publish a replacement. A failed operator reduction must also preserve any enclosing conflict expectations.
 
-**Storage.** Put offsets, indices, checkpoints and temporary diagnostic state in the run owner `P`. Keep syntax nodes and edges in the result owner `N`. An index in `P` designates a node only in the context of the correct live store in `N`. Check the index against that store and resolve through its current backing after growth. A restored checkpoint can hide speculative roots without reclaiming every allocation. A diagnostic surviving rewind and a node returned by successful lookahead must remain usable. Keep the grammar and source revision independently available for as long as their uses require. The rules come from [CoD v0.3.0 on relocation][storage] and [direct lexical access][lexical]. A suspended record cannot retain a `here` callback beyond its supplying activation.
+**Storage.** Put offsets, indices, checkpoints and temporary diagnostic state in the run owner `P`. Keep syntax nodes and edges in the result owner `N`. An index in `P` designates a node only in the context of the correct live store in `N`. Check the index against that store and resolve through its current backing after growth. A restored checkpoint can hide speculative roots without reclaiming every allocation. A diagnostic surviving rewind and a node returned by successful lookahead must remain usable. Keep the grammar and source revision independently available for as long as their uses require. The rules come from [CoD v0.4.0 on relocation][storage] and [direct lexical access][lexical]. A suspended record cannot retain a `here` callback beyond its supplying activation.
 
 **A conditional bound.** For a fixed grammar, assume a transition uses at most `B` native stack bytes including all ordinary calls, and returns to the same loop or retires by a checked transfer. Assume the enclosing runner occupies `R` bytes and no transition recursively starts a fresh runner on the unbounded path. At every transition boundary only the runner and bounded dispatch machinery remain. Induction over transitions gives a bound of `R + B` when `B` includes dispatch overhead. Failure, recovery and cleanup must satisfy the same assumptions. If at most `d` records of at most `s` bytes are live, their payload occupies at most `d × s` bytes. Capacity, diagnostics, saved values and the AST require separate accounting. A recursive semantic action can violate the premise. The library must state the conditions on user rules.
 
-The [working specification for explicit tail transfer][transfer], adopted after v0.3.0, requires survival through cleanup and permits a replacement return or residual failure to cancel entry. The [stored rule at 626d54c][terminal] transfers completed outcomes and keeps a live adapter while a fallback decision is pending. This illustrates one boundary. It leaves the recursive expression algorithm to be evaluated separately.
+[CoD v0.4.0 explicit tail transfer][transfer] requires survival through cleanup and permits a replacement return or residual failure to cancel entry. The [stored rule at 626d54c][terminal] transfers completed outcomes and keeps a live adapter while a fallback decision is pending.
 
 ## Where the unfinished work went
 
@@ -134,7 +134,87 @@ Reserving one slot per input byte makes the space trade-off visible. At 100,000 
 
 Omitting the outer close produced no root for the first declaration. At each depth `with_line_recovery` retained one diagnostic at the line feed and parsing resumed with `b=y(z)`. The two nodes of the second tree survived the run. The sampled span across both attempts was 7,760 bytes at either depth.
 
-To reproduce the results, use the [forwarding][depth] and [grammar][grammar-control] commands at `cod-seed` revision `814b382` with a 512 KiB runtime stack. Both installed compiler stages gave the same results on Linux x86-64. The [observer][stack-observer] sampled markers in the procedures and callbacks. The recursive baseline samples regional reservations in a different grammar. We can compare depths within each experiment. Measuring the improvement over the recursive library will require the same grammar and sampling sites in both implementations.
+To reproduce the results, use the [forwarding][depth] and [grammar][grammar-control] commands at `cod-seed` revision `814b382` with a 512 KiB runtime stack. Both installed compiler stages gave the same results on Linux x86-64. The [observer][stack-observer] sampled markers in the procedures and callbacks. The recursive baseline samples regional reservations in a different grammar. The spans are comparable across depths within each experiment.
+
+## What does one tail transfer save?
+
+The [matched experiment][matched] asks how much stack one forwarding step costs inside the recursive expression parser. The checked booter at [58076d8][checked] could not prove the full call to `read_expression` safe after cleanup. We therefore tested a narrower change. In `parse_expression` we put the ordinary open-expression call inside a synchronous supplier and passed it to one of two procedures.
+
+```cod
+proc descend(here parser() -> void) -> void { parser() }
+```
+
+```cod
+proc descend(here parser() -> void) -> void { effect return parser() }
+```
+
+Adding a single transfer changes the [internal calling convention][convention] for every CoD entry in the compiled graph. Even a chain of powers that never enters `descend` changed its sampled span at 64 operators from 469,680 to 357,984 bytes when we enabled that convention. We therefore ran a trivial transfer before parsing in **all three columns**, including the original call site without a wrapper.
+
+The [comparison driver][driver] uses 64-bit regional pointers. It samples reservations during result construction and the first parse, then walks every published edge and checks source spans after the run owner closes. Its absolute spans should be compared within this experiment. The earlier baseline included setup and two parses. Values below are sampled spans in bytes at `n = 64`.
+
+| Input | Direct call | Ordinary wrapper | Transferring wrapper |
+| --- | ---: | ---: | ---: |
+| Nested calls | 1,127,008 | 1,186,400 | 1,172,064 |
+| Groups | 968,288 | 1,027,680 | 1,013,344 |
+| Sibling arguments | 63,568 | 64,496 | 64,272 |
+| Additions | 51,552 | 51,552 | 51,552 |
+| Powers | 357,984 | 357,984 | 357,984 |
+| Missing outer close and recovery | 1,127,008 | 1,186,400 | 1,172,064 |
+
+At 8, 32 and 64 nested calls or groups, retiring the wrapper saved **224 bytes per level** relative to ordinary forwarding. Introducing the transferring wrapper still cost 704 bytes per level relative to the direct call. Sibling arguments share one enclosing call, so the saving there was 224 bytes in total. Neither binary chain enters this wrapper. [Reservation counts and requested bytes](examples/ParsingForwarding.csv) agreed across the three variants at each input. The outer parser still has to close each call or group and construct its result.
+
+## Moving the pending operations into the library
+
+In the [first loop experiment][loop] an unmatched delimiter or an unfinished right operand pushes a level in the run owner `P`. The loop can reuse that level after returning to its parent. A synchronous grammar action keeps the saved left expression or argument list in the result owner `N`. The loop resumes the parent after checking a delimiter or reducing an operator. The ordinary recursive combinators remain available for other rules.
+
+We ran the same six shapes with a 512 KiB native stack limit. The sampled stack span was **55,392 bytes** in every case at n = 8, 64 and 100,000. For the recovery case we omitted the outermost `)`, checked one diagnostic at the line feed and verified that only the following declaration `cost b = y` survived. The [Megaparsec driver][hs-driver] checked the corresponding outcome, offset and surviving tree. This recovery test leaves the exact set of expected tokens to separate grammar tests.
+
+### What stayed allocated
+
+The [measurement code][observer] reads the used extent of `P` just before release and of `N` just before tree verification. These figures include metadata, scratch storage and abandoned work. A region can retain bytes after the last live reference disappears.
+
+| Input at n = 100,000 | Run owner P, bytes | Result owner N, bytes |
+| --- | ---: | ---: |
+| Nested calls | 28,800,552 | 12,000,144 |
+| Groups | 28,800,552 | 4,800,144 |
+| Sibling arguments | 32,000,840 | 6,400,264 |
+| Additions | 22,400,504 | 12,800,144 |
+| Powers | 20,000,528 | 12,800,144 |
+| Missing outer close and recovery | 28,801,152 | 12,000,144 |
+
+Two results identify where to look for savings. The failed call chain retained as many bytes in `N` as the valid one, even though recovery published only a leaf. Also, the left fold retained exactly as many bytes in `N` as the right fold. The [grammar action][action] reuses a child slot while its parent is active. Once the top slot is popped, the next addition allocates a fresh slot. The author also has to implement `SaveLeft` and `BeginCall`. The next trial puts saved operands and slot reuse inside the library and leaves typed construction with the grammar. A numeric grammar without calls should be able to omit argument-list handling.
+
+### Cost of three verified parses
+
+Each cell reports median elapsed seconds and the minimum and maximum across five fresh processes. Each process parsed the same input three times with one grammar and checked all three outputs. The times are totals for the three parses. We rotated the six inputs by one place per series and alternated which implementation ran first for each input. The [raw samples](examples/ParsingLoop.csv) list these five series in execution order and preserve an earlier pilot separately. We used a shared Linux x86-64 host with an AMD Ryzen 7 3700X, the checked booter at 58076d8, Clang 23.1.7 and GHC 9.10.3 with `-O2`, Megaparsec 9.8.3 and parser-combinators 1.3.0.
+
+| Input at n = 100,000 | CoD loop, s | Megaparsec, s |
+| --- | ---: | ---: |
+| Nested calls | 2.119 (2.051–2.168) | 2.197 (2.120–2.281) |
+| Groups | 1.407 (1.366–1.469) | 1.271 (1.159–1.295) |
+| Sibling arguments | 2.092 (2.046–2.103) | 1.014 (0.938–1.062) |
+| Additions | 2.305 (2.269–2.371) | 0.979 (0.938–1.001) |
+| Powers | 1.808 (1.794–1.880) | 0.918 (0.889–0.982) |
+| Missing outer close and recovery | 2.056 (2.046–2.124) | 1.907 (1.836–2.073) |
+
+The loop had a higher median on five inputs. Additions took 2.36 times as long and the sibling list took 2.06 times as long. In both, the recursive implementation already iterated over the repeated work. For nested calls, the loop ran faster in each paired series, but the ranges overlapped and the pilot went the other way (2.052 s for CoD and 1.858 s for Megaparsec). This small sample on a shared machine leaves the ranking uncertain.
+
+These are instrumented runs. The timers exclude process startup and file loading. CoD prepares a line index and grammar before timing and includes result creation, parsing, diagnostic handling, verification and release. GHC can defer some grammar work until the first parse. The CoD observer samples reservations during the first parse. GHC uses a separate runtime stack with a 256 MiB limit. The CSV records CoD region requests for the first parse and GHC allocation across the batch between forced collections. Those counters cover different work. Neither gives peak live memory.
+
+### Repeating the comparison
+
+Use a built `cod-seed` checkout at the [research tag][loop-tag] with its matching library and the earlier baseline commit available locally. The tagged revision adds the drivers and research sources to the same compiler as 58076d8. A staged library and matching cost client work too, as described in the [driver instructions][matched]. From `workloads/level-3/fixity-expressions`, run the following commands.
+
+```sh
+for variant in recursive ordinary transfer
+do
+    REPEATS=1 ./depth.sh "$variant" 8 32 64
+done
+STACK_KIB=512 REPEATS=3 ./depth.sh current 8 64 100000
+GHC_STACK=256m REPEATS=3 ./depth.sh megaparsec 8 64 100000
+```
+
+These commands produce one sample for each input. For the timing table we reused each executable and launched a fresh process per input in the order recorded in the CSV. For the direct-call column, repeat `recursive` with one change to a temporary copy of the script in the same directory. Move the [marker insertion on line 53][mark] immediately below the closing `fi` on line 54. This selects the transfer convention while preserving the original grammar. The stock `recursive` command retains the original convention. The `ordinary` and `transfer` commands already insert the marker.
 
 ## How much work can specialization remove?
 
@@ -149,8 +229,8 @@ Use one typed grammar to compare a direct implementation, a prebuilt reader exec
 | Experiment | What it can decide | Status |
 | --- | --- | --- |
 | Tagged recursive library | Which input shapes grow sampled stack, and what does a grammar author write today? | Measured above |
-| Terminal transfers alone | How much does retiring forwarding calls save on the same grammars? | [Transfer controls][depth] and [stored outcomes][terminal] available. Matched comparison pending |
-| Explicit pending operations | Does depth move into measured run storage on success and failure? | [Small grammar and recovery measured](#where-the-unfinished-work-went). Public library comparison pending |
+| Terminal transfers alone | How much does retiring a forwarding call save? | [Matched wrappers](#what-does-one-tail-transfer-save) still grow with nesting |
+| Explicit pending operations | Where does unfinished work live on success and failure? | [First library loop](#moving-the-pending-operations-into-the-library) measured on six input shapes |
 | Specialization | Which checks and dispatches disappear, and what code size and preparation costs result? | Proposed |
 | Integrated candidate | Can users write the three grammars with the chosen public library and retain the observed behavior and cost improvements? | Open |
 
@@ -165,7 +245,7 @@ For each material change, retain a reproducible revision, inputs, build flags, r
 
 On the measured CoD implementation, associativity changes the amount of suspended work enough to reverse the ordering suggested by regional allocation volume. The prefix experiment shows another constraint on reducing that work. A transformation that restores branch selection can still change the error seen by a recovery handler. We therefore need independent evidence for stack usage, storage and observable parsing behavior.
 
-In the small grammar, explicit frames let pending work grow to 100,000 operations with the same sampled native span as at depth 8. Reserving by input length left much of the frame array unused. The next test is whether the public combinators can maintain the transition bound across user-defined rules, cleanup and recovery while reducing that storage cost. Comparative performance against Megaparsec and handwritten parsing remains unmeasured.
+A forwarding procedure can retire even while its caller still owes a reduction. In the recursive parser, transferring that one call lowered the cost per level and left depth proportional to nesting. Moving the pending operations into a library loop kept the sampled span constant through 100,000 levels, including recovery. The result owner retained abandoned work, and grammar authors had to manage saved operands. The next comparison tests whether the library can reuse that storage and hide the bookkeeping while preserving the observed behavior. Handwritten controls, specialization and evaluation across all three grammars remain open.
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [tag]: https://github.com/e-wrks/cod-seed/tree/pcl/megaparsec-9.8.3-baseline
@@ -181,12 +261,22 @@ In the small grammar, explicit frames let pending work grow to 100,000 operation
 [formulas]: https://github.com/e-wrks/cod-seed/blob/e4e5134c5b13e5a0a2d4079be877919e70b5e7c3/workloads/level-3/authored-operators/README.md
 [protocol]: https://github.com/mrkkrp/megaparsec/blob/7a40f5d1b13ab4ff4736676566f6adf458aae8a4/Text/Megaparsec/Internal.hs#L129-L141
 [choice]: https://github.com/e-wrks/cod-seed/blob/e4e5134c5b13e5a0a2d4079be877919e70b5e7c3/booter/library/pcl/Choice.cod#L213-L260
-[storage]: https://github.com/e-wrks/cod-lang/blob/v0.3.0/spec/Storage.md#relocation-and-publication
-[lexical]: https://github.com/e-wrks/cod-lang/blob/v0.3.0/spec/Calls.md#direct-lexical-access
-[transfer]: https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/ResultsAndCleanup.md#explicit-tail-transfer
+[storage]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Storage.md#relocation-and-publication
+[lexical]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#direct-lexical-access
+[transfer]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#explicit-tail-transfer
 [terminal]: https://github.com/e-wrks/cod-seed/blob/626d54cbb767b4568bd4535f768c58a567695afb/workloads/level-3/stored-expression-rule/README.md#terminal-delivery
-[image]: https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/design/ParserCombinatorLibSupport.md#packaged-production-parser
+[image]: https://github.com/e-wrks/cod-lang/blob/v0.4.0/design/ParserCombinatorLibSupport.md#packaged-production-parser
 [implementation]: https://github.com/e-wrks/cod-seed/blob/814b382ae4ba2115a009041f49e82bae47a53c58/booter/docs/ModuleGraph.md#explicit-tail-transfer
 [depth]: https://github.com/e-wrks/cod-seed/blob/814b382ae4ba2115a009041f49e82bae47a53c58/workloads/level-2/tail-transfer/README.md#native-stack
 [grammar-control]: https://github.com/e-wrks/cod-seed/blob/814b382ae4ba2115a009041f49e82bae47a53c58/workloads/level-3/stored-expression-rule/README.md#pending-calls-and-operators
 [stack-observer]: https://github.com/e-wrks/cod-seed/blob/814b382ae4ba2115a009041f49e82bae47a53c58/workloads/level-2/tail-transfer/observe.c
+[checked]: https://github.com/e-wrks/cod-seed/commit/58076d8e2be3e831b1923a5367ac234e179cda7a
+[matched]: https://github.com/e-wrks/cod-seed/blob/407e856cc58184eab45f692a1d7081fd4f978db9/workloads/level-3/fixity-expressions/README.md#depth-and-repeated-parsing
+[convention]: https://github.com/e-wrks/cod-seed/blob/407e856cc58184eab45f692a1d7081fd4f978db9/booter/docs/ModuleGraph.md#explicit-tail-transfer
+[driver]: https://github.com/e-wrks/cod-seed/blob/407e856cc58184eab45f692a1d7081fd4f978db9/workloads/level-3/fixity-expressions/Depth.cod
+[hs-driver]: https://github.com/e-wrks/cod-seed/blob/407e856cc58184eab45f692a1d7081fd4f978db9/workloads/level-3/fixity-expressions/Depth.hs
+[observer]: https://github.com/e-wrks/cod-seed/blob/407e856cc58184eab45f692a1d7081fd4f978db9/workloads/level-3/fixity-expressions/observe_depth.c
+[mark]: https://github.com/e-wrks/cod-seed/blob/407e856cc58184eab45f692a1d7081fd4f978db9/workloads/level-3/fixity-expressions/depth.sh#L45-L54
+[loop]: https://github.com/e-wrks/cod-seed/blob/8b71bee3e002cd24b1f00cd86286da9b18bfb193/booter/library/pcl/Expressions.cod#L499
+[action]: https://github.com/e-wrks/cod-seed/blob/8b71bee3e002cd24b1f00cd86286da9b18bfb193/workloads/level-3/fixity-expressions/Expressions.cod#L110
+[loop-tag]: https://github.com/e-wrks/cod-seed/tree/pcl/loop-protocol-trial
