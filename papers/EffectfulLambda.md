@@ -4,7 +4,7 @@
 
 Can one library compose independently authored operations while preserving their invocation contracts? In CoD, an action names its result, the checked exceptions it can raise, the dynamic bindings it requires and the owner of its receiver. A sequencing operator stores the selected receivers and combines their requirements. We examine how that interface supports distinct control rules. Mapping passes every normal result to a function, including false. Boolean conjunction can use the same false result to skip a second action. The checked booter runs examples of both rules using the bundled library.
 
-We derive unit and associativity laws under matching observations of preparation, allocation and invocation. A finite owner budget gives a counterexample to unrestricted substitution. A fixed-answer model of delimited control identifies the additional information needed to invoke a captured continuation.
+We derive unit and associativity laws under matching observations of preparation, allocation and invocation. A finite owner budget gives a counterexample to unrestricted substitution. For fixed-answer delimited control we derive a local correspondence between explicit machine transitions and checked tail transfers. A reference program shows why the caller of each resumption still needs a separate representation.
 
 ## What does a monad author supply?
 
@@ -79,7 +79,7 @@ The first proof target is an operational correspondence in both directions for t
 
 ### Which part does a loop exit realize?
 
-Consider a game inside an application event loop. One button ends the game with score 42. Another closes the window. Both are dispatched through the same helper. The proposed CoD forms install `@endGame:here (GameResult) -> ⊥` in the game and `@quitApp:here () -> ⊥` in the application. Their single-brace bodies immediately return from their respective supplying activations. The score is the *game's answer*. At the call to `behave @endGame(42)`, the helper receives no value. [Language proposal](https://github.com/e-wrks/cod-lang/issues/35)
+Consider a game inside an application event loop. One button ends the game with score 42. Another closes the window. Both are dispatched through the same helper. The CoD forms install `@endGame:here (GameResult) -> ⊥` in the game and `@quitApp:here () -> ⊥` in the application. Their single-brace bodies immediately return from their respective supplying activations. The score is the *game's answer*. At the call to `behave @endGame(42)`, the helper receives no value. [Scoped exit contract](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/Calls.md#bottom-returning-here-symbols)
 
 Start with the abortive fragment. Write `prompt_p(t)` for a tagged delimiter whose handler returns its argument, and `abort_p(v)` for an exit carrying an evaluated payload. In the following rule, E is a synchronous evaluation context containing no intervening prompt with tag p. It can contain differently tagged prompts. K is the context outside the selected prompt.
 
@@ -96,7 +96,7 @@ For a single delimiter this is the `shift` reduction above with a handler that i
 
 The [executable reference](examples/ScopedLoopExits.hs) uses GHC’s tagged prompts for these two selections. The nested game prints `inner 42`, then the restored outer game delivers `score 43`, followed by `after app`. Window close prints only `after app`. The program checks these traces independently of CoD and also checks the two-resumption result below. Run it with `ghc -Wall -Werror ScopedLoopExits.hs -o scoped-loop-exits && ./scoped-loop-exits` from `papers/examples/` using GHC 9.10.3.
 
-Cleanup is an additional CoD observation. A comparison that records it must equip the reference context with the same ordered cleanup actions. A failure escaping cleanup is a different outcome and falls outside the successful reduction. These are predictions for the proposed installed-symbol form. The code and compiler evidence are tracked with the [language case](https://github.com/e-wrks/cod-lang/issues/35).
+Cleanup is an additional CoD observation. A comparison that records it must equip the reference context with the same ordered cleanup actions. A failure escaping cleanup is a different outcome and falls outside the successful reduction. The [CoD loop tests](https://github.com/e-wrks/cod-effects/issues/5) exercised both exits, ordered cleanup and a cleanup failure replacing a pending score. They cover the abortive case.
 
 In this fragment the suspended suffix is used **zero times**. For a separating example, `D[1 + shift (λk. k(2) + k(3))]` has answer 7. The two invocations of k return 3 and 4 to the handler. The immediate loop exit exposes no k with which to do that. The paper's construction using explicit frames can be evaluated separately on resumption, delimiter reinstatement and higher-order answers. Full equivalence still requires the two-way argument for that larger fragment.
 
@@ -132,6 +132,43 @@ f = D[let x = shift k. (λn. (k(n))(1))
 
 Choose the fixed answer type R to be `Int → Int`. Each `k(n)` returns the function `λm. n + m` into its *current* invocation. The pair is **(4, 9)**, after the original handler has returned. No answer-type change is needed. A live `here` supplier covers the earlier shipping run. This term needs its saved receiver to survive the activation that created it. In the CoD interpretation the receiver must be retained in a suitable live O, with every retained field valid there. The lexical action through which it is called may be freshly borrowed from that receiver.
 
+### What does explicit tail transfer prove?
+
+On the first call to k in `k(2) + k(3)`, the handler still owes a second call and an addition. A generated executor can retire the procedure that starts the first call **once it has saved that pending work**. The working CoD specification gives [`effect return`](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/ResultsAndCleanup.md#explicit-tail-transfer) a precise role here. It prepares the call, runs cleanup, restores local installations and, if the transfer survives, retires the activation before entering the selected target. An accepted chain uses bounded control stack.
+
+**A local correspondence.** Fix the machine above, with answer R. Represent its states by typed data in a live owner and let each generated procedure deliver R to the same final destination. Assume faithful representations of values and frames, successful and observationally silent dispatch and cleanup, and identical observable allocation behavior. Every value needed after a transfer must survive it. In particular, no state borrows a departing local. Write `C :: M` for pushing the current caller segment C on the outer stack.
+
+```text
+machine    Invoke(S, v, C, M)  →  Deliver(v, S, C :: M)
+executor   invoke(S, v, C, M)  =  effect return deliver(v, S, push(C, M))
+```
+
+Here `push` constructs the explicit state before the activation retires. The executor’s return destination stays fixed. The *simulated* destination for this invocation of S is C. S remains available for another invocation. When S finishes with r, the machine pops C and continues with r there. A capture inside S sees its own segment up to the reinstated delimiter. This is the distinction between a context and a meta-context in [Biernacka, Biernacki and Danvy, Figure 8](https://arxiv.org/pdf/cs/0508048#page=14).
+
+Relate each machine state to entry at its generated procedure with those state components. For the displayed step, preparing the target preserves S and v and installs C at the head of the new M. Retirement contributes no observation under the hypotheses. Entry at `deliver` therefore reestablishes the relation. Entering D similarly saves K on M and starts with an empty segment. Capture gives K to the handler and starts it with an empty segment on the *same* M. Delivering to an empty segment pops M or returns the final r.
+
+Conversely, inspect the branch taken at a generated entry and read back the arguments at the next entry. Each of the four branches determines the corresponding machine transition. In particular, the new head of M in the displayed step must be the caller at **invocation**, even if S was saved with a different outer stack. Assuming the ordinary expression steps correspond, induction on finite runs gives matching answers and traces up to the internal dispatch steps. This argument assumes the source frames have already been identified. It gives no way to extract an unknown frame from the middle of an ordinary procedure.
+
+**Reading the transfer as delimited control.** Use a separate delimiter around one executor step. Its fixed answer is `Done(R) | Next(State)`. F is the evaluation context up to the nearest driver delimiter. The simulated program’s K and M are data in the prepared successor s′.
+
+```text
+D[F[shift (λignored. Next(s′))]]  →  D[Next(s′)]  →  Next(s′)
+D[Done(r)]                       →  Done(r)
+```
+
+Outside D, the driver starts a fresh step on s′ or delivers r. The driver uses its own captured context **zero times**, even when the simulated program uses a saved segment twice. For example, F can simply wrap an ordinary answer in `Done`. The tagged answer here belongs to the driver alone. This construction leaves the simulated program’s answer type fixed. A claim about space on the reference side additionally requires a loop or proper tail calls in the driver.
+
+The [executable comparison](examples/TailTransfer.hs) runs the two integer terms against Haskell `shift/reset` and the explicit machine with this driver. Two faulty variants isolate the obligations.
+
+| Term | Direct reference | Push C on M | Drop C | Splice C after S |
+| --- | ---: | ---: | ---: | ---: |
+| Two uses of the addition context | 7 | 7 | 3 | 7 |
+| Capture during resumption | 20 | 20 | 10 | 10 |
+
+Dropping C loses the second invocation. Splicing happens to work for ordinary addition. In the nested case the inner capture can then discard the caller’s pending addition as well.
+
+Run `runghc papers/examples/TailTransfer.hs` from the repository root. The program also compares the direct reference with the machine that pushes C for every term of height at most three over three leaves (1, the two-use handler and the abort returning 10), unary reset and binary addition. Each term runs under an outer reset. With leaves at height zero the counts satisfy `n(0) = 3` and `n(h+1) = 3 + n(h) + n(h)²`. All 59,295 answers agreed with GHC 9.10.3. These are integer reference calculations. The CoD implementation, stack measurements and higher-order answer case remain to be demonstrated.
+
 ### What can the library do on its own?
 
 If a filing program is already data, the library has a route to delimited control in its own language. Let a decision node describe the requested choice, a sequencing node hold the pending stage, and a policy node mark a boundary. The interpreter advances through those nodes. On a choice it hands the pending segment to the policy as a callable receiver. An application can compose library vocabulary with the proposed `>>=` and invoke the result. The interpreter has every frame that the construction above requires as long as **every operation that can capture is represented in that vocabulary**. A leaf may still call an ordinary CoD procedure to perform a completed external effect.
@@ -162,11 +199,11 @@ The fixed-answer construction is a candidate implementation for reusable control
 
 ## When does an action need a tail-call guarantee?
 
-Consider a warehouse fallback action. On decline it transfers the same order to the next warehouse and immediately returns that answer. A list of a million warehouses already occupies space in its owner. A walk that needs only the current warehouse can execute with bounded additional control space. This is a real reason to consider proper tail calls across mutually recursive or indirectly selected action methods. The [warehouse example](AlgebraicEffectsIsAllYouNeed.md) already gives the source operation. CoD’s [existing TCO research plan](https://github.com/e-wrks/cod-lang/blob/main/design/ConstFunctionsAndTailCalls.md#tco-and-the-callable-abi) starts with self-tail recursion in pure functions and leaves the ABI guarantee open.
+A [warehouse fallback](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-functor) has no remaining business operation after a decline. With an order and fallback receiver that survive the current call, an executor can write `effect return fallback(order)`. Even a million consecutive declines require bounded additional control stack, including adapters and failure forwarding. The warehouse list already occupies space. A two-shot filing policy also needs space for pending work such as C above. The guarantee bounds the stack used to dispatch these states. It says nothing about the size of K and M.
 
-The two-shot filing policy shows the other case. After the first filing the policy still needs its batch number, must issue the second filing and compare the answers. That pending work needs representation. On a resumption, the executor must also return to the specific invocation that requested it. An owner-backed suffix may occupy space proportional to the pending work even when its executor uses constant native stack. Similarly, a pending `defer`, a handler, a dynamic binding that requires restoration or a loan of a caller’s local must live for its specified duration. Eliminating a native frame must preserve those obligations.
+**A counterexample to an unrestricted rewrite.** Suppose an outer scope supplies 1 for `@mode`, a relay installs 2, and its callback computes ten times its argument plus the active mode. Both `return k(@mode)` and `effect return k(@mode)` prepare 2. The ordinary call computes 22. The transfer restores 1 before entry and computes 21. Even with no symbol read, a deferred `if returning ()` can observe an ordinary prepared result and misses a pending transfer. Bare `if returning` matches both. A replacement return can suppress entry altogether. A model that observes these effects must include them in the transition or prove them absent. [Cleanup example](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/design/ExceptionControl.md#cleanup-before-a-continuation) · [Implicit TCO research plan](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/design/ConstFunctionsAndTailCalls.md#tco-and-the-callable-abi)
 
-The candidate design requirement is bounded additional **control space for arbitrarily long chains of eligible tail transfers**, including library call adapters and exception forwarding. An executor loop that advances a receiver and an ABI with proper tail calls are both possible implementations. A useful acceptance pair is a long alternating fallback chain under a fixed stack limit, followed by a chain with a distinct cleanup obligation on each edge and a failure at its end. Check bounded space in the first case and exactly-once reverse cleanup in the second. The small filing example supplies behavioral evidence for multi-shot use; these space tests and a general effectful tail-call guarantee remain research work.
+An implementation test should alternate fallback methods under a fixed stack limit. With a cleanup marker at each node, explicit transfers should emit markers in traversal order before entering each successor. Ordinary recursive calls with pending cleanup should emit them in reverse order on unwind. Force a failure in the last warehouse and a separate failure during an earlier cleanup. In the latter case, an unhandled failure prevents the next request.
 
 ## What would establish the thesis?
 
@@ -190,7 +227,7 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 The action interface separates two decisions. An operation author specifies the receiver and the requirements for invoking it. A library author decides how results control subsequent invocations. One sequencing method can serve independent providers because the stored fields retain the selected receivers and the public contract accounts for both stages. A particular call can skip a stage while its contract still covers that stage’s requirements. Mapping and conjunction make this distinction observable with the same Boolean source.
 
-The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. The fixed-answer model explains that behavior within its fragment. The compiler test still ahead is to compile the shared operator once, admit an independently defined action through its declared contract, and preserve these observable boundaries.
+The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. In the fixed-answer model the executor can retire its current activation once the next state records the pending work and its destination. Explicit tail transfer accounts for this dispatch step. Capturing a context across an independently authored procedure, or resuming one with exclusive cleanup, still needs a separate construction. The compiler test still ahead is to compile the shared operator once, admit an independently defined action through its declared contract, and preserve these observable boundaries.
 
 ## Appendix on separate compilation
 
