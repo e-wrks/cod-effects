@@ -1,0 +1,59 @@
+using "pcl" {
+    Diagnostic, ParseOutcome, ParseRun, ParseSession, SourceBytes,
+    attempt, decimal_then, end_of_input, fresh_run, match_chunk, ordered_choice, read_bounded_decimal, succeed,
+};
+using symbol "std:io" @print;
+
+# Try a small limit first. On overflow the caller can try another policy.
+proc smaller(ref run:ParseSession in P, source:const SourceBytes in S, issue:Diagnostic in P)
+    -> void where {owner P, const owner S} {
+    val size <- 0:UInt64;
+    attempt(() => {{
+        read_bounded_decimal(run, source, issue, size, 3:UInt64, "count", "small"):void
+    }}, run)
+}
+
+enum Entry:UInt8 { Direct, EmptyChunk, Fresh }
+
+proc larger(ref run:ParseSession in P, source:const SourceBytes in S, issue:Diagnostic in P,
+    entry:Entry) -> void where {owner P, const owner S} {
+    assert run.state.offset == 0:UInt64;
+    case entry of {
+        Direct -> {};
+        EmptyChunk -> { match_chunk(run, source, ""):void };
+        Fresh -> { succeed(run) }
+    };
+    decimal_then(run, source, issue, 4:UInt64, "count", "large", false -> hint) (n) => {
+        assert n == 4:UInt64;
+        end_of_input(run, issue, source)
+    }:void
+}
+
+proc check(alternative:bool, entry:Entry) -> UInt64 {
+    own region parsing:ParseRun <- fresh_run(64:UInt64);
+    const ref input = make SourceBytes(1:UInt64, 52:UInt8);  # ASCII 4
+    const ref run = parsing.session;
+    const ref issue = parsing.issue;
+    val entered <- false;
+    if (alternative) {
+        ordered_choice(
+            () => {{ smaller(run, input, issue) }},
+            () => {{
+                entered <- true;
+                larger(run, input, issue, entry)
+            }},
+            run, issue);
+        assert entered
+    } else { larger(run, input, issue, entry) };
+    if (run.outcome == (ConsumedSuccess:ParseOutcome)) {
+        assert run.state.offset == 1:UInt64;
+        return 1:UInt64
+    };
+    assert run.outcome == (EmptyFailure:ParseOutcome) && run.state.offset == 0:UInt64;
+    return 0:UInt64
+}
+
+behave @print(check(false, Direct:Entry));
+behave @print(check(true, Direct:Entry));
+behave @print(check(true, EmptyChunk:Entry));
+behave @print(check(true, Fresh:Entry));
