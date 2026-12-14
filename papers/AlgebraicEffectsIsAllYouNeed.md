@@ -25,6 +25,14 @@ A failed `try` restores the parser’s entry state and retains the error for rep
 
 For a terminating parse, relate each stored rule and its typed edges to the reference rule it denotes. Matchers supply the base case. At sequence and choice, the children must agree on success or failure, consumption, value or error, state and hints. The library routes equal outcomes to equal continuations, so each parent preserves the observations. For consuming recursion such as parentheses the remaining input decreases at the recursive call. A repetition whose child can succeed indefinitely at the same state needs a progress contract of its own. Recognizing every type in the image proves neither that property nor that a child produces the AST type its parent expects. The small DBMR grammar experiment tested recursive composition and refusal of an unknown kind. Full delivery requires the four exits, typed ASTs and spans, two malformed initializers followed by a retained valid statement, and two independently live results. [Workloads and decisions](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#workloads-and-decisions)
 
+### Where does a recursive parser keep its work?
+
+After the choice above has restored its checkpoint, the right rule can receive the four surviving callbacks by [explicit tail transfer](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/ResultsAndCleanup.md#explicit-tail-transfer). The left rule still owes the decision about retry. Its empty-failure callback cannot borrow a flag from an activation that has already retired. The [stored choice](https://github.com/e-wrks/cod-seed/blob/e4e5134c5b13e5a0a2d4079be877919e70b5e7c3/workloads/level-3/stored-expression-rule/ExpressionRule.cod#L91-L110) exhibits both positions. It currently uses ordinary calls.
+
+In `f(g(x))`, recognizing `x` leaves two calls to finish. An interpreter could keep the pending delimiters and argument positions in the run, with incomplete nodes in the AST owner. Each descent or resumption can then hand the complete next state to another procedure and retire. The [fixed-answer machine](EffectfulLambda.md#what-does-explicit-tail-transfer-prove) explains why the caller’s remaining work must survive even when the dispatch stack is bounded. This parser selects one terminal callback per completed rule. A parser failure is one such outcome. The protocol alone gives no operation for saving the surrounding CoD computation and running it twice.
+
+Test deeper inputs with the same grammar image and separate runs. Check the spans of every completed call, then omit a closing delimiter and verify recovery into the next declaration. Measure native stack separately from the high-water marks of run and AST storage. The [parser design](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/design/ParserCombinatorLibSupport.md#depth-and-unfinished-work) leaves this representation to the implementer.
+
 ## Who defines the language, and who writes the program?
 
 The fulfillment application author designs a language of attempts, warehouse choices and
@@ -106,8 +114,13 @@ proc (const Backorder in O).(())(order:u64) -> u64 where {const owner O} {
 ```
 
 Calling the retail root starts the program. The active alternative supplies the method.
-Only the decline case calls the next receiver. An executor may implement the tail call by
-updating a cursor. Acceptance returns the warehouse already present in the node. A live
+Only the decline case calls the next receiver. For this fixture, changing the last line of
+the decline path to `effect return fallback(order)` would require bounded control stack
+across successive declines. The order is a bits value, the next target belongs to the
+still-open routing image and the surrounding driver supplies `@reserve`. If the current
+node alone installed the handler, its installation would end before the next request.
+The [cleanup counterexample](EffectfulLambda.md#when-does-an-action-need-a-tail-call-guarantee)
+explains why this choice needs an effect and lifetime check. Acceptance returns the warehouse already present in the node. A live
 service that can report a fault needs a corresponding failure contract and a propagation
 path from the instruction. Fabricating a normal `false` reply would issue an extra request
 on the decline route. The listing isolates the two normal replies so that this extension
@@ -541,6 +554,6 @@ and bounded visual review retain that precision as new domain vocabularies are a
 
 ## Conclusion
 
-A domain language can ship a new program as data when its interpreter already gives meaning to the instructions and their typed connections. Compatibility therefore includes the interpretation of each required operation. An image-local type index can direct the reader to that interpretation. The reader must also accept previously unseen combinations of supported instructions. The recursive grammar experiment exercises this distinction for a small vocabulary.
+A domain language can ship a new program as data when its interpreter already gives meaning to the instructions and their typed connections. Compatibility therefore includes the interpretation of each required operation. An image-local type index can direct the reader to that interpretation. The reader must also accept previously unseen combinations of supported instructions. The recursive grammar experiment exercises this distinction for a small vocabulary. For deeper inputs, an interpreter can separate the cost of dispatch from the space occupied by unfinished grammar operations. The proposed stack and storage measurements would test that separation.
 
 Preserving a program across edits requires a second observation. Two graphs can generate the same effect trace today yet differ when an editor changes a node shared by two entries. A program representation intended for editing must preserve that sharing as well as execution behavior. These results identify what a software-defined virtual machine owes its authors. The cost of creating a new language, maintaining its editor and executing its programs still needs comparative measurement.
