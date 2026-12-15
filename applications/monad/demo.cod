@@ -88,7 +88,7 @@ proc file_order(order_id:UInt64, outcome:BookingOutcome, destination:UInt64) -> 
 }
 
 proc file_booking(request:const ReportRequest in O, outcome:BookingOutcome, destination:UInt64)
-    -> FilingBatch where {const owner O} {
+    -> FilingBatch where [const owner O] {
     return file_order(request.order_id, outcome, destination)
 }
 

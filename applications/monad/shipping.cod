@@ -9,7 +9,7 @@ using "./surface/audit.cod" { ReportRequest, Supervisor };
 
 proc shipment(request:const QuoteRequest in O, limit:const BookingLimit in O, report:const ReportRequest in O)
     -> action[-> ReportId] throwing QuoteUnavailable from (@tariff, @report_base, @print) in O
-    where {owner O} {
+    where [owner O] {
     action book:[Quote -> BookingOutcome] from (@print) in O = limit
     action workflow = request >>= book >>= report
     return workflow
@@ -23,7 +23,7 @@ data FilingForQuote[owner O] {
 }
 
 proc (const FilingForQuote in O).(())(quote:Quote)
-    -> action[-> ReportId] from (@report_base, @print) in O where {const owner O} {
+    -> action[-> ReportId] from (@report_base, @print) in O where [const owner O] {
     if (quote:UInt64 <= self.ceiling:UInt64) { return self.issued }
     return self.issue
 }
@@ -31,7 +31,7 @@ proc (const FilingForQuote in O).(())(quote:Quote)
 export proc filing_for_quote(request:const QuoteRequest in O, price_limit:Quote, issued_id:ReportId,
                       action new_filing:[-> ReportId] from (@report_base, @print) in O)
     -> action[-> ReportId] throwing QuoteUnavailable from (@tariff, @print, @report_base) in O
-    where {owner O} {
+    where [owner O] {
     ref policy = make FilingForQuote in O {
         ceiling <- price_limit
         issued = pure(issued_id)
@@ -48,7 +48,7 @@ region ReportDesk { ref current:IssuedReport, ptr notes:CorrectionNotes }
 data ReadReportNumber {}
 
 const func ReadReportNumber.(())(ref report:const IssuedReport in O) -> ReportId
-    where {const owner O} {
+    where [const owner O] {
     return report.number
 }
 
@@ -72,14 +72,14 @@ export proc check_report_correction(width:UInt64, note_bytes:UInt64) -> bool {
            follow_up() == 171081:ReportId && desk.current.number == 180000:ReportId
 }
 
-proc revise_limit(limit:BookingLimit in O, amount:UInt64) where {const owner O} {
+proc revise_limit(limit:BookingLimit in O, amount:UInt64) where [const owner O] {
     val var ceiling:UInt64 in O -> limit.ceiling
     ceiling <- amount
 }
 
 # Mapping the report stage keeps its BookingOutcome argument.
 proc filing(report:const ReportRequest in O)
-    -> action[BookingOutcome -> FilingBatch] from (@report_base, @print) in O where {owner O} {
+    -> action[BookingOutcome -> FilingBatch] from (@report_base, @print) in O where [owner O] {
     action reporting:[BookingOutcome -> ReportId] from (@report_base, @print) in O = report
     return filing_batch · reporting
 }
@@ -90,7 +90,7 @@ export func locate_issued_report(id:ReportId) -> ArchiveShelf {
 }
 
 export proc shelf_on_issue(report:const ReportRequest in O)
-    -> action[BookingOutcome -> ArchiveShelf] from (@report_base, @print) in O where {owner O} {
+    -> action[BookingOutcome -> ArchiveShelf] from (@report_base, @print) in O where [owner O] {
     action reporting:[BookingOutcome -> ReportId] from (@report_base, @print) in O = report
     return (shelf_for_batch · filing_batch) · reporting
 }
@@ -98,19 +98,19 @@ export proc shelf_on_issue(report:const ReportRequest in O)
 # Mapping the completed sequence keeps its niladic call and checked quote failure.
 export proc filed_shipment(request:const QuoteRequest in O, limit:const BookingLimit in O, report:const ReportRequest in O)
     -> action[-> ArchiveShelf] throwing QuoteUnavailable from (@tariff, @report_base, @print) in O
-    where {owner O} {
+    where [owner O] {
     return shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch
 }
 
 proc eligibility(item:const StockCheck in O, customer:const Preapproval in O, supervisor:const Supervisor in O)
     -> action[-> bool] from (@stock, @approval, @on_duty, @print) in O
-    where {owner O} {
+    where [owner O] {
     action rule = both(item, customer <|> supervisor)
     return rule
 }
 
 proc charge(request:const QuoteRequest in O, limit:BookingLimit in O, report:const ReportRequest in O,
-            price_today:UInt64, destination:UInt64) -> ReportId throws QuoteUnavailable where {owner O} {
+            price_today:UInt64, destination:UInt64) -> ReportId throws QuoteUnavailable where [owner O] {
     action job:[-> ReportId] throwing QuoteUnavailable from (@tariff, @report_base, @print) in O
         = shipment(request, limit, report)
     effect @tariff <- price_today
