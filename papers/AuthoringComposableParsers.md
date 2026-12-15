@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse) · [Declarative choice](#what-controls-the-order-of-alternatives)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author express directly with `pcl`? We compared complete grammar edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding a declaration form. Each author added one rule and changed one choice. A revised CoD library removed a second scan for conflicting operators and made recursive list policy local to the caller. Nesting installations of one synchronous exit inside the combinators preserved a requested rewind and let the author bind a number directly. The trial covers forward reads with explicit rewinds. We then tested dynamic borrowing of a group of lexical slots. Two productions went from 43 context arguments to three. Including the adapters and runner, the complete edit grew from 81 to 105 lines. Two independent grammars then shared decimal and token operations. The projection of the borrowed fields remained local. Across both grammars the shared version added 16 nonblank lines before the next edit.
+How much of a state-dependent grammar can a CoD author change in one place? We compared complete edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding an operator declaration form. CoD's scoped exits let a rule name a parsed number directly. Borrowing a group of lexical slots removed 40 context arguments from two productions, although the complete edit grew once we counted the adapters and runner. For ordered choice, composing five configured actions made reordering a one-line edit in both languages. Adding an alternative took 18 added lines in CoD and eight in Haskell. A type literal could specify a complete order, but the executable plan still repeated it. A failure probe also shows why a parser has to control whether a mapping function runs, even when the caller discards its result.
 
 ## A declaration changes the next expression
 
@@ -842,7 +842,7 @@ The shared procedures receive the session, input and diagnostic separately. The 
 
 When would the author need `knowhow`? In a [separate test][adapter-knowhow] two clients select different implementations of a free operation on the same lexical record type. The same relay then returns 41 and 42 in either import order. The grammar comparison fixes the implementation and passes the hint policy as an argument. It needs no such selection.
 
-Can the shared module take a whole borrowed view? Take [the single-token reader][adapter-input] that consumes `4` and returns cursor 1. [Move the view][adapter-split] `Input[S,P]`, its factory and the procedure `read` into a second module, export all three and select them in the client. The first-stage booter rejects the imported signature of `read`. Importing just the type and factory permits construction of an unused view. Typing a local reader parameter as `Input[S,P]` fails at the type application. Projecting the session in the client fails even when the compiler infers the type. In another [control][adapter-provider] an installation inside the provider leaves the supplier's symbol requirement unproved. These results leave open the cost of a module that shares the entire borrowed context.
+Can the shared module take a whole borrowed view? Take [the single-token reader][adapter-input] that consumes `4` and returns cursor 1. [Move the view][adapter-split] `Input[S,P]`, its factory and the procedure `read` into a second module, export all three and select them in the client. At [the first comparison revision][adapter-revision] the first-stage booter rejects the imported signature of `read`. Importing just the type and factory permits construction of an unused view. Typing a local reader parameter as `Input[S,P]` fails at the type application. Projecting the session in the client fails even when the compiler infers the type. In another [control][adapter-provider] an installation inside the provider leaves the supplier's symbol requirement unproved. The [later whole-view comparison](#sharing-the-borrowed-context) repeats this split after the compiler learned to preserve the two owner roles.
 
 ### Accounting for both edits
 
@@ -888,15 +888,96 @@ All four runs recovered and registered the operator at byte 59, then parsed `x*y
 
 Run the [reproduction commands][adapter-run] at [the comparison revision][adapter-revision]. These observations used the first-stage booter. The experiment changes no public `pcl` entry.
 
+### Sharing the borrowed context
+
+The [shared token module][whole-tokens] now receives a single view of the source, session and diagnostic. It owns the projections for both token operations. The source is readonly in S. The two operations can allocate in P. Each client still owns its policy, and the manifest alone supplies its line index. An [independent test][whole-reader] checks both owner roles on imported calls, including a read after the region moves.
+
+With the inheritance edit included and the common module counted once, the [two complete readers][whole-reader] take 614 nonblank lines originally, 634 with shared operations and 626 with the shared view. These counts exclude comment-only lines. Sharing the view saves eight lines over sharing only the operations. The manifest loses two helpers. Adding inheritance still takes 17 lines, compared with 12 in the original.
+
+## What controls the order of alternatives?
+
+The [five-rule edit][decl-copy] recognizes both `frame dispatch = notice` and `copy dispatch from notice`. Each spelling has its own rule. They publish the same kind of reference node. Can an author write the order once and reuse the result after the factory returns? We parsed the same bytes in two independent sessions, each with its own output region.
+
+```cod
+action rule = note <|> inline <|> alias <|> copy <|> routing
+```
+
+This is the executable expression inside the [configured factory][decl-manifest] after the edit. Each operand is a callable object. The monad library stops at the first true result. A [parser adapter][decl-alt] returns true on empty success, consumed success and committed failure. A successful parser producing false therefore stops too. Only an empty failure advances to the next alternative. Each invocation has its own checkpoint. The adapter restores the choice entry, supplies the accumulated failure to `ordered_choice` and runs the next rule once. The previous rules have already run.
+
+### A change in grouping is observable
+
+On these two lines the first declaration fails and the second succeeds.
+
+```text
+frame dispatch ?
+copy dispatch from notice
+```
+
+The inline reader tries to read `[` at byte 15 and rewinds. The reference reader commits to the prefix and expects `=` at 15. Which expectations survive depends on when the earlier miss on `note` combines with the rewound failure. In Megaparsec 9.8.3, merging two empty trivial failures can prefer the one at choice entry over the deeper error.
+
+| Grouping | Expected at byte 15 |
+| --- | --- |
+| Left, as written in the configured reader and Megaparsec | `=` |
+| Right, as in the procedural three-way helper and the explicitly grouped Haskell control | `=` and `[` |
+
+All four recover the same reference at [17,42). The [two-byte control][decl-group] makes the difference visible even in the error offset. On `ab`, try `ab` followed by `!` with rollback, then `m`, then `a` followed by `r`. Both groupings commit at cursor 1. The left grouping expects `r` at 1. The right grouping expects `!` at 2. Flattening retries must preserve the grouping of the error merges.
+
+### Type checking and execution can disagree about order
+
+Swap the inline and reference readers on `frame first [4]:ABCD`. The original order returns the frame at [0,20). The new order commits to a reference and expects `=` at byte 12. In Megaparsec, exchanging the two operands changes the result immediately.
+
+The [static trial][decl-static] constructs a nested `Type[Choice[L,R]]` by ordinary generic calls. Each result becomes the next left input. The receiving factory declares the complete expected type.
+
+| Edit to the static trial | Observation |
+| --- | --- |
+| Exchange the two inputs to the type construction | The consumer rejects the reversed type. |
+| Also update the consumer's parameter type | Checking succeeds. The frame still parses. |
+| Also exchange the executable actions | The reader now expects `=` at byte 12. |
+
+The [mixed trial][decl-mixed] similarly checks two literal positions alongside three configured objects. Both factories spell out the executable order. The mixed signature checks the positions of the two literals. The factory constructs both corresponding receivers explicitly. A reusable binary implementation would have to select the operator overload, establish a common result for the two rules and their composite, and invoke the selected children in the order given by the type. The [compiler controls][decl-limits] distinguish each of these steps. Dispatch on a single bounded literal already works.
+
+### Does a failed parse invoke the mapper?
+
+The [dependent payload][decl-payload] composes `count >>= body` and then `counted <&> is_empty`. An oversized count skips the payload read. A short payload keeps the old span. In both cases a rejection handler or a guard returns zero to the ordinary action mapper. The caller checks the parser outcome before publishing, so a total emptiness test hides the distinction between a zero-length success and a failed read.
+
+The [mapper probe](examples/ParserMapping.sh) isolates three calls. The only successful payload in this set has positive length. We first run the original mapper, then insert `assert size > 0:UInt64` at the beginning of the mapper as an observation. Each trial runs in its own process.
+
+| Input and limit | Original result | With the assertion |
+| --- | --- | --- |
+| `4:ABCD`, 65535 | One body read, span [2,6) | Same result |
+| `4:ABCD`, 3 | No body read, span remains [99,99) | Assertion in the mapper |
+| `2:x`, 3 | One attempted body read, span remains [99,99) | Assertion in the mapper |
+
+A parser map must call the user's function on a successful zero and skip it on either failure. Inspecting the returned value cannot make that distinction. In this trial the rejection handler returns a placeholder to the composed action. [Moving rejection outside both actions][decl-outer] reached a compiler limit. The experiment leaves open how the public library should implement success-only mapping.
+
+### Cost of adding and moving one rule
+
+The [edit comparison][decl-cost] counts nonblank lines, including imports and comments. The table measures changes to the production files. The Haskell file contains its observation harness. CoD keeps the drivers separate.
+
+| Edit | Megaparsec | Procedural CoD | Configured CoD |
+| --- | ---: | ---: | ---: |
+| Add the copy rule | +8 / −1 | +16 / −2 | +18 / −1 |
+| Move copy after route | +1 / −1 | +4 / −4 | +1 / −1 |
+
+The configured version adds a callable receiver and its construction. The 63-line alternative adapter, 72 lines for rejection and the reader's publication code remain in the comparison. The [recursive trial][decl-recursive] matches all 19 success or error positions under each of two list policies. It creates actions at each nested level and still handles the comma policy explicitly.
+
+On the 21-row input the [configured reader][decl-storage] requested 9,776 bytes per parse in the session region with 64-bit regional offsets. The procedural reader requested 5,408. Grammar requests totalled 180 and 10 bytes respectively. The configured plan stayed live across both parses. The measurements include a holder for the captured action and word-sized fields for byte policies. Both work around compiler limitations.
+
+The closed static client adds one defined text symbol over the configured client. A comparison of whole object sizes is sensitive to paths. Increasing the staging directory name by 21 characters changed the configured object's size from 1,035,880 to 1,036,104 bytes. Its string section grew by 231 bytes. The text section stayed at 833,779 bytes with 317 defined text symbols. Neither this observation nor the closed trial measures the cost of general generic specialization.
+
+Run the [pinned comparisons][decl-replay] with the paired [312ce79 compiler][decl-compiler]. To repeat the mapper observation, run `bash papers/examples/ParserMapping.sh ../cod-seed` from this repository with the same compiler. The script reads the pinned workload from Git and changes only temporary copies.
+
 ## Conclusion
 
-The two grammars were comparably local to edit when adding one alternative, changing an operator’s associativity or renaming a shared label. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
+Changing an operator’s associativity or renaming a shared label required a local edit in both grammars. Adding an alternative also changed the CoD adapters. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
 
 **A typed callback removed both adapters for the counted payloads.** The rank reader reused it and dropped a temporary variable. CoD authors still coordinate the result storage, session, diagnostics and publication. The examples establish an improvement for a decimal followed by another action. The [span comparison](#what-if-the-result-is-a-span) shows why a second value type deserves its own test. The working callback with a named record also changed the lifetime of its storage. General parity with Megaparsec remains open.
 
 The [scoped rejection trial](#when-the-library-handles-rejection) lets a production bind an ordinary result while the combinator decides whether to retry. [Dynamic borrowing](#passing-a-record-or-installing-it) also preserved the caller’s live slots and restored the correct diagnostic context. It removed most context arguments from the two productions. Both ways of grouping the inputs cost more lines once we included the adapters and runner.
 
-[Sharing two operations across grammars](#what-a-second-grammar-can-reuse) gave the authors one place to maintain decimal and exact-token reads. The local adapters still unpacked the borrowed context. The second grammar also had to preserve commitment explicitly. The combined source grew. The operator reader preserved its earlier diagnostics, including three differences from Megaparsec on the recovery input. Sharing the entire context across a module boundary remains an open experiment.
+[Sharing two operations across grammars](#what-a-second-grammar-can-reuse) gave the authors one place to maintain decimal and exact-token reads. The local adapters still unpacked the borrowed context. The second grammar also had to preserve commitment explicitly. The combined source grew. The operator reader preserved its earlier diagnostics, including three differences from Megaparsec on the recovery input. A later shared view moved those projections into the module and recovered eight of the 20 additional lines across the two edited grammars.
+
+[Configured alternatives](#what-controls-the-order-of-alternatives) made reordering local. The static trial shows that checking a complete type can still leave an author maintaining a second order. The mapper experiment exposes an independent requirement. A parser combinator must decide whether to invoke a user function before that function can observe failure as an ordinary value. These are intermediate results. The public API remains under review.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -1083,3 +1164,19 @@ The [scoped rejection trial](#when-the-library-handles-rejection) lets a product
 [adapter-run]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/README.md#reproduce
 [adapter-revision]: https://github.com/e-wrks/cod-seed/commit/ccda2436995f76654d113d278f6216cfcc41d253
 [adapter-split]: https://github.com/e-wrks/cod-seed/blob/ccda2436995f76654d113d278f6216cfcc41d253/workloads/level-3/reader-adapters/trials/split.sh
+[whole-tokens]: https://github.com/e-wrks/cod-seed/blob/e50611cf2d173a0f148602746ddb4a3a3cd6004e/workloads/level-3/reader-adapters/whole/Tokens.cod
+[whole-reader]: https://github.com/e-wrks/cod-seed/blob/e50611cf2d173a0f148602746ddb4a3a3cd6004e/workloads/level-3/reader-adapters/README.md#sharing-the-whole-view
+[decl-compiler]: https://github.com/e-wrks/cod-seed/commit/312ce79ab3d3a32d5d921fbfe8ec6fe7d607d98b
+[decl-copy]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/copy.diff
+[decl-manifest]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/Manifest.cod
+[decl-alt]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/Alternatives.cod
+[decl-group]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/Grouping.hs
+[decl-static]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/static.diff
+[decl-mixed]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/mixed.diff
+[decl-limits]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/README.md#compiler-boundaries-and-rejected-trials
+[decl-payload]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/Payload.cod
+[decl-outer]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/trials/outer.diff
+[decl-cost]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/README.md#cost-of-the-edits
+[decl-recursive]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/Recursive.cod
+[decl-storage]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/README.md#observed-storage-and-code
+[decl-replay]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/README.md#reproduce
