@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse) · [Declarative choice](#what-controls-the-order-of-alternatives)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse) · [Declarative choice](#what-controls-the-order-of-alternatives) · [Nested choice](#when-does-a-group-have-its-own-diagnostic)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author change in one place? We compared complete edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding an operator declaration form. CoD's scoped exits let a rule name a parsed number directly. Borrowing a group of lexical slots removed 40 context arguments from two productions, although the complete edit grew once we counted the adapters and runner. For ordered choice, composing five configured actions made reordering a one-line edit in both languages. Adding an alternative took 18 added lines in CoD and eight in Haskell. A type literal could specify a complete order, but the executable plan still repeated it. A failure probe also shows why a parser has to control whether a mapping function runs, even when the caller discards its result.
+How much of a state-dependent grammar can a CoD author change in one place? We compared complete edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding an operator declaration form. In CoD, borrowing lexical slots removed 40 context arguments from two productions, although the complete edit grew once we counted the adapters and runner. Five rules can now share one executable expression. Reordering them takes one line in both languages. A separate experiment shows that a scoped exit can prevent a failed parse from reaching a user mapper. The remaining difficulty is composition of diagnostics. Grouping the Boolean actions on the right still merges errors on the left when all rules share a checkpoint. Giving the nested choice a separate boundary recovers the expected error.
 
 ## A declaration changes the next expression
 
@@ -967,6 +967,59 @@ The closed static client adds one defined text symbol over the configured client
 
 Run the [pinned comparisons][decl-replay] with the paired [312ce79 compiler][decl-compiler]. To repeat the mapper observation, run `bash papers/examples/ParserMapping.sh ../cod-seed` from this repository with the same compiler. The script reads the pinned workload from Git and changes only temporary copies.
 
+## When does a group have its own diagnostic?
+
+The [next comparison][composition] separates two decisions. Which parser runs next? When can its caller inspect a completed failure? One expression controls the order in all three readers below.
+
+```cod
+action rule = note <|> frame <|> reference <|> copy <|> route;
+```
+
+The [configured reader][comp-reader] builds callable records with the supplied policies. The [type-selected reader][comp-static] uses `leaf(Frame)` to select a tag, then constructs a callable record. Its dispatch identifies the production. Only the expression orders the retries. The [mixed reader][comp-mixed] combines three type-selected rules with a configured frame and route. All three execute runtime actions. Direct choice between two type literals remains outside the tested compiler profile.
+
+[Exchanging frame and reference][comp-flip] changes a valid frame into a committed error expecting `=` at byte 12. All three recover the next declaration at [21,46). Holding the expression fixed and exchanging only the two type literals also changes the parse. Lowering the supplied limit to three rejects a four-byte frame at byte 14 only in the two readers with a configured frame. The overflow message still names the original limit in that isolated edit in both languages.
+
+### A pair of actions can share the wrong checkpoint
+
+Consider the [three rules on `ab`](#a-change-in-grouping-is-observable) again. The [grouping experiment](examples/ParserGrouping.sh) runs each rule once. Every case consumes through cursor 1 and commits to failure. The diagnostic reveals which failures the reader has already combined.
+
+| Written composition | Expected token and byte in CoD | Megaparsec grouping |
+| --- | --- | --- |
+| `(p <\|> q) <\|> r` | `r` at 1 | `r` at 1 |
+| `p <\|> (q <\|> r)` | `r` at 1 | `!` at 2 |
+| Name `q <\|> r` and use the pair on the right | `r` at 1 | `!` at 2 |
+| Let `ordered_choice` take p and the complete pair as its two operands | `!` at 2 | `!` at 2 |
+
+The [Boolean operator][comp-bool] calls its second operand only if the first returns false. Both parenthesizations visit the same leaves in the same order. With one checkpoint, each leaf gives the [adapter][comp-alt] the accumulated failure. By the time r runs, p and q have already merged. In the last row, the outer choice saves p's failure while q and r use their own checkpoint. The outer choice then receives a single failure from the pair. It can still recover the expectation at byte 2.
+
+This gives a test for a reusable parser combinator. Putting a complete choice on the right should preserve its own error merge, whether the author names the choice or writes it inline. The explicit boundary demonstrates one implementation for this case. Whether the library can supply it for every nested use without making the author manage checkpoints remains open.
+
+### Leaving before the mapper runs
+
+The [bind and map experiment][comp-map] places one rejection handler around the invocation of the composed action. Each action carries the requirement for the current handler. Rejection leaves the invocation before the next user operation can run.
+
+```cod
+action counted = count >>= body;
+action empty = counted <&> is_empty;
+```
+
+With limit three, `0:` reaches the body and mapper once each and publishes [2,2). For `4:ABCD` neither runs. For `2:x` the body runs once and the mapper never runs. Both failures preserve [99,99). An [observer at mapper entry][comp-rejection] recorded only the three successful lengths 2, 0 and 4 across five calls with two limits. While processing an outer zero, the body caught an assertion from one nested invocation and observed a short payload in another. The outer zero still mapped successfully. The full five-rule reader still uses typed local results for dependent payloads.
+
+How much information should rejection carry? After an attempted `a` followed by `!` on `ab`, the next branch overwrites the current diagnostic with `?` at 0. Both [protected state][comp-state] and a [nominal snapshot ID][comp-ticket] retained `!` at 1 across that write and a nested session. Neither registered a speculative failure. Ordered choice ultimately reported `?` at 0, matching Megaparsec. Preserving an earlier failure lets the combinator decide whether to report it.
+
+On the outer run with 64-bit regional offsets, protected state requested 364 bytes in 12 reservations. The ID version requested 564 in 20, plus a separate enclosing store. This probe excludes the five mapper calls. An ID also needs a link to its originating run. The readonly snapshot loan stopped at signature checking. Protected state is the simpler working control for this grammar.
+
+### What the application still supplies
+
+| Edit | Megaparsec | Configured | Mixed | Type-selected |
+| --- | ---: | ---: | ---: | ---: |
+| Add copy | +8 / −1 | +12 / −1 | +13 / −3 | +11 / −1 |
+| Move copy after route | +1 / −1 | +1 / −1 | +1 / −1 | +1 / −1 |
+
+The [configured addition][comp-copy] includes six lines for the production, four for the callable record, one construction and the edited choice. The application still builds a context and publishes the winning draft after the terminator. The [full accounting][comp-cost] assigns 52 lines to draft setup, running and publication, and separately counts 72 lines for reusable rejection support and 63 for alternatives. On the 21-row input, each new reader requested 9,776 bytes in the session region with 64-bit offsets. The procedural control requested 5,408.
+
+To repeat the grouping experiment, run `bash papers/examples/ParserGrouping.sh ../cod-seed` with the checked booter at [0394eb6][composition] and Megaparsec 9.8.3. The [replay instructions][comp-replay] cover the three readers, application edits, failure observers and prior controls.
+
 ## Conclusion
 
 Changing an operator’s associativity or renaming a shared label required a local edit in both grammars. Adding an alternative also changed the CoD adapters. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
@@ -977,7 +1030,7 @@ The [scoped rejection trial](#when-the-library-handles-rejection) lets a product
 
 [Sharing two operations across grammars](#what-a-second-grammar-can-reuse) gave the authors one place to maintain decimal and exact-token reads. The local adapters still unpacked the borrowed context. The second grammar also had to preserve commitment explicitly. The combined source grew. The operator reader preserved its earlier diagnostics, including three differences from Megaparsec on the recovery input. A later shared view moved those projections into the module and recovered eight of the 20 additional lines across the two edited grammars.
 
-[Configured alternatives](#what-controls-the-order-of-alternatives) made reordering local. The static trial shows that checking a complete type can still leave an author maintaining a second order. The mapper experiment exposes an independent requirement. A parser combinator must decide whether to invoke a user function before that function can observe failure as an ordinary value. These are intermediate results. The public API remains under review.
+[Runtime actions](#when-does-a-group-have-its-own-diagnostic) gave the grammar one executable order. The independent mapper trial preserved successful zero and skipped both failures. The grouping experiment identifies a limit on reuse. A named pair still shares the surrounding failure history unless its caller supplies a choice boundary. A public parser API needs to explain who owns that boundary, and how a rule can be reused without moving the responsibility into each application. These are intermediate results.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
@@ -1180,3 +1233,17 @@ The [scoped rejection trial](#when-the-library-handles-rejection) lets a product
 [decl-recursive]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/Recursive.cod
 [decl-storage]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/README.md#observed-storage-and-code
 [decl-replay]: https://github.com/e-wrks/cod-seed/blob/f4a54cc44467f8a319ca8a7ad384979fef369979/workloads/level-3/declarative/README.md#reproduce
+[composition]: https://github.com/e-wrks/cod-seed/tree/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition
+[comp-bool]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/booter/library/monad/__modu__.cod#L102-L118
+[comp-alt]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/declarative/Alternatives.cod
+[comp-map]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-2/callback-transfers/Mapping.cod
+[comp-reader]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/Manifest.cod
+[comp-static]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/static.diff
+[comp-mixed]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/mixed.diff
+[comp-flip]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/flip.diff
+[comp-rejection]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/rejection.sh
+[comp-state]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/State.cod
+[comp-ticket]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/Ticket.cod
+[comp-copy]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/copy.diff
+[comp-cost]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/README.md#cost-to-the-author
+[comp-replay]: https://github.com/e-wrks/cod-seed/blob/0394eb64cc8628640fe8241e5b6e50d485c1c99a/workloads/level-3/composition/README.md#storage-and-replay
