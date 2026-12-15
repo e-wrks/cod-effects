@@ -122,8 +122,8 @@ Here are two CoD operation definitions and the application's choice of scope ord
 same balance in either order. The same `samples()` can reach a different destination.
 
 ```cod
-ref symbol @credit_cell:u64 in O where {owner O}
-ref symbol @samples_sink:u64 in O where {owner O}
+ref symbol @credit_cell:u64 in O where [owner O]
+ref symbol @samples_sink:u64 in O where [owner O]
 
 proc charge() { @credit_cell <- @credit_cell - 2u64 }
 proc samples(n:u64) { @samples_sink <- appended(@samples_sink, n) }

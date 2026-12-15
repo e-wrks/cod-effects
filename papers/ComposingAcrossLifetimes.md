@@ -67,7 +67,7 @@ export own func shelf_for_report(id:ReportId) -> ArchiveShelf {
 
 proc shelf_on_issue(report:const ReportRequest in O)
     -> action[BookingOutcome -> ArchiveShelf] from (@report_base, @print) in O
-    where {owner O} {
+    where [owner O] {
     return shelf_for_report · report
 }
 ```

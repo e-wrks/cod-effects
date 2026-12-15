@@ -106,6 +106,8 @@ The expression parser, table publication, recovery and AST types stay unchanged.
 
 ## What the CoD author writes with the existing library
 
+The listings here use the [working specification’s bracketed `where` clauses](https://github.com/e-wrks/cod-lang/blob/9e12d921ef3ab76260c5e14c7c3490eee0233af3/spec/Calls.md#declaration-and-call-clauses). The measurements refer to the cited revisions. To reproduce them, use the matching pre-switch compiler with the archived programs and patches in [grammar-authoring](examples/grammar-authoring) and [dependent-rules](examples/dependent-rules). Those inputs keep the original delimiters.
+
 The [numeric client][numeric] reads its vocabulary from a separate file. Its [expression code][terms] gives one table to the library. The [same-file reader][reader] can still use that interface. It builds a view of the accepted declarations at the start of each statement. The table’s visible length is `file.count`. While an expression runs, the [scanner and constructors][cod-expression] see that exact view, including in nested arguments. Each binary node records where its operator was written and which declaration it used.
 
 ### Who commits the change?
@@ -118,7 +120,7 @@ Both authors postpone publication until the statement succeeds. Megaparsec passe
 ```cod
 proc statement(ref file:File in N, ref input:const SourceBytes in S, ref lines:const SourceLines in S,
     ref run:ParseSession in P, ref issue:Diagnostic in P, ref row:Row in N) -> void
-    where {owner N, const owner S, owner P} {
+    where [owner N, const owner S, owner P] {
     spaces(input, run);
     val past <- 0:UInt64;
     const val indexed <- try_line_past(input, lines, run.state.offset, past);
@@ -150,7 +152,7 @@ proc statement(ref file:File in N, ref input:const SourceBytes in S, ref lines:c
 }
 
 proc line(ref file:File in N, ref input:const SourceBytes in S, ref lines:const SourceLines in S,
-    ref run:ParseSession in P, ref issue:Diagnostic in P) -> void where {owner N, const owner S, owner P} {
+    ref run:ParseSession in P, ref issue:Diagnostic in P) -> void where [owner N, const owner S, owner P] {
     const ref row = new_row(file);
     val before <- run.state.registered;
     with_line_recovery(() => {{ statement(file, input, lines, run, issue, row) }}, input, lines, run, issue);
@@ -163,7 +165,7 @@ proc line(ref file:File in N, ref input:const SourceBytes in S, ref lines:const 
 }
 
 proc read_file(ref file:File in N, ref input:const SourceBytes in S, ref lines:const SourceLines in S,
-    ref run:ParseSession in P, ref issue:Diagnostic in P) -> void where {owner N, const owner S, owner P} {
+    ref run:ParseSession in P, ref issue:Diagnostic in P) -> void where [owner N, const owner S, owner P] {
     repeat_to_end(() => {{ line(file, input, lines, run, issue) }}, input, run, issue)
 }
 ```
@@ -185,7 +187,7 @@ The new CoD production names three owner roles. The table and draft belong to `N
 ```cod
 proc inherit(ref table:const InfixTable in N, ref input:const SourceBytes in S,
     ref run:ParseSession in P, ref issue:Diagnostic in P, ref row:Row in N) -> void
-    where {owner N, const owner S, owner P} {
+    where [owner N, const owner S, owner P] {
     if (!match_keyword(lower, run, input, issue, "operator")) return;
     if (!spelling(input, run, issue, row)) return;
     val index <- table.infix_at(input, row.first, row.past);
@@ -342,7 +344,7 @@ note first = do
 
 ```cod
 proc note_body(source:const SourceBytes in S, lines:const SourceLines in S, ref run:ParseSession in P,
-    issue:Diagnostic in P, ref payload:ByteSpan in N) -> void where {const owner S, owner P, const owner N} {
+    issue:Diagnostic in P, ref payload:ByteSpan in N) -> void where [const owner S, owner P, const owner N] {
     counted_line_bytes(() => {{
         take_manifest_space(source, run);
         continue_with(() => {{ expect_chunk(run, source, issue, ":"):void }}, run, issue):void
@@ -352,7 +354,7 @@ proc note_body(source:const SourceBytes in S, lines:const SourceLines in S, ref 
 
 export proc parse_note(source:const SourceBytes in S, lines:const SourceLines in S,
     ref run:ParseSession in P, issue:Diagnostic in P, result:InlineFrame in N) -> bool
-    where {const owner S, owner P, const owner N} {
+    where [const owner S, owner P, const owner N] {
     val start <- run.state.offset;
     if (!read_keyword_name(source, run, issue, result.name, "note", "note name")) return false;
     if (!continue_with(() => {{ note_body(source, lines, run, issue, result.payload) }}, run, issue)) return false;
@@ -498,7 +500,7 @@ A [first version][early-callback] passed the same 15 observations but put the ca
 ```cod
 export proc parse_note(source:const SourceBytes in S, lines:const SourceLines in S,
     ref run:ParseSession in P, issue:Diagnostic in P, result:InlineFrame in N) -> bool
-    where {const owner S, owner P, const owner N} {
+    where [const owner S, owner P, const owner N] {
     val start <- run.state.offset;
     if (!read_keyword_name(source, run, issue, result.name, "note", "note name")) return false;
     if (!decimal_then(run, source, issue, 3:UInt64, "note length", "note exceeds 3 bytes", true -> hint) (size) => {
@@ -688,7 +690,7 @@ The [earlier guard inside `attempt`](#a-scoped-exit-can-skip-a-rewind) already a
 ```cod
 export proc note(maximum:UInt64, source:const SourceBytes in S, lines:const SourceLines in S,
     ref run:ParseSession in P, issue:Diagnostic in P, result:InlineFrame in N)
-    -> void where {const owner S, owner P, const owner N} {
+    -> void where [const owner S, owner P, const owner N] {
     named(source, run, issue, result.name, "note", "note name");
     val size <- decimal(run, source, issue, maximum, "note length", "note exceeds 3 bytes");
     skip_manifest_space(source, run);
@@ -770,7 +772,7 @@ view Parser[owner S, owner P] {
     const ref issue:Diagnostic in P,
 }
 
-view symbol @parser:Parser[S,P] where {const owner S, owner P}
+view symbol @parser:Parser[S,P] where [const owner S, owner P]
 ```
 
 Under the [working specification after v0.4.0][view-contract], `effect @parser = p` borrows the caller’s slots as a group. The session binding is fixed. Its target is writable. That component [qualifies P][view-grant] for allocation through a writable record, and the caller must supply the authority. The source and line index remain readonly in S. The output in N can survive the run.

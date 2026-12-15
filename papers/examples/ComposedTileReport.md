@@ -165,14 +165,14 @@ names. For this fixture a journal stores its ordered, single-digit entries as a 
 A zero denotes the empty journal and appending `n` computes `10 * log + n`.
 
 ```cod
-ref symbol @serial_cell:u64 in O where {owner O}
-ref symbol @credit_cell:u64 in O where {owner O}
-ref symbol @gain_cell:u64 in O where {owner O}
-ref symbol @acquired_sink:u64 in O where {owner O}
-ref symbol @rejects_sink:u64 in O where {owner O}
-ref symbol @passes_sink:u64 in O where {owner O}
-ref symbol @defects_sink:u64 in O where {owner O}
-ref symbol @samples_sink:u64 in O where {owner O}
+ref symbol @serial_cell:u64 in O where [owner O]
+ref symbol @credit_cell:u64 in O where [owner O]
+ref symbol @gain_cell:u64 in O where [owner O]
+ref symbol @acquired_sink:u64 in O where [owner O]
+ref symbol @rejects_sink:u64 in O where [owner O]
+ref symbol @passes_sink:u64 in O where [owner O]
+ref symbol @defects_sink:u64 in O where [owner O]
+ref symbol @samples_sink:u64 in O where [owner O]
 
 proc next_serial() -> u64 {
     @serial_cell <- @serial_cell + 1u64

@@ -43,7 +43,7 @@ In the application module, select `inspect` and the same vocabulary symbol. Use 
 using "./detector.cod" inspect
 symbol from "./inspection-vocabulary.cod" @request_reject
 
-proc acquire(count:u64 in O) -> u64 where {const owner O} {
+proc acquire(count:u64 in O) -> u64 where [const owner O] {
     count <- count + 1u64
     return 80u64
 }

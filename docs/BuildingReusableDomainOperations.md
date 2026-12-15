@@ -61,7 +61,7 @@ func FareRule(limit:u64) {
 }
 
 proc (const FareRule in G).(())(here routes() yields u64)
-    yields u64 -> bool where {const owner G} {
+    yields u64 -> bool where [const owner G] {
     for val route <- routes() {
         for val fare <- fares_on(route) {
             if (fare > self.maximum) { continue true }
