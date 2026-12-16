@@ -1,8 +1,8 @@
-# Effectful Lambda — The Ultimate Trivially Composable Monad Library
+# Effectful Lambda — What Can One Action Library Share?
 
 ## Abstract
 
-Can one library compose independently authored operations while preserving their invocation contracts? In CoD, an action names its result, the checked exceptions it can raise, the dynamic bindings it requires and the owner of its receiver. A sequencing operator stores the selected receivers and combines their requirements. We examine how that interface supports distinct control rules. Mapping passes every normal result to a function, including false. Boolean conjunction can use the same false result to skip a second action. The checked booter runs examples of both rules using the bundled library.
+How much of composition follows from the invocation contract of a CoD action? One sequencing method runs independently authored actions by retaining their receivers and combining their requirements. A control with two receiver types shows a limit. The actions have identical signatures, incoming symbols and owners. A normal false requires a second call for predicate choice and completes a successful parse for parser choice. A selector given only the invocation contracts must make the same decision in both cases. We test the two policies explicitly and propose selecting them through constraints on the actual receiver types. Automatic selection remains an experiment.
 
 We derive unit and associativity laws under matching observations of preparation, allocation and invocation. A finite owner budget gives a counterexample to unrestricted substitution. For fixed-answer delimited control we derive a local correspondence between explicit machine transitions and checked tail transfers. A reference program shows why the caller of each resumption still needs a separate representation.
 
@@ -25,7 +25,62 @@ Read **`action[-> A] throwing X from F in O`** as the CoD computation correspond
 
 Observe a run by its normal result or departure, ordered business effects and observable cleanup, starting with the same live state, supplies and replies. For left identity, reading `a` from a prepared unit leads to one selection by `k(a)` and one invocation of its answer. For right identity, a failure of `p` skips the unit, and a successful `p` followed by a successful unit returns the original value. For associativity expand both sides: run `p`, select and run `k` on its result, then select and run `h` on that result. Each first departure cuts off the same suffix. This argument requires the same visible preparation at each step, including any selection or allocation *inside* a continuation. A law may compare successfully prepared computations with matching resource behavior; it cannot move a fallible allocation across an observable effect. In particular, on the right-identity side constructing the unit receiver can still fail to allocate **after** `p` has issued a report. Successfully constructing the two outer receivers does not rule out that difference. One can compare within a fixed upper effect contract, or track the accumulated requirements by union across a sequence. A conventional fixed-contract monad proof must specify which comparison it uses.
 
-The choice operator also depends on the operands’ protocol. A Boolean approval action returning false asks the next predicate. A parser returning the value false on empty success has already chosen its branch. In `pcl.cod` the implementer supplies the four exits and the consumed/empty sequencing rule once. The grammar author composes those rules directly. That gives the author the same economy as the shipment author while preserving the parser’s own observable behavior. [Ordered choice on a committed prefix](AlgebraicEffectsIsAllYouNeed.md#the-cod-parser-as-an-application-of-the-parsing-hlvm)
+The [four parser outcomes](AlgebraicEffectsIsAllYouNeed.md#the-cod-parser-as-an-application-of-the-parsing-hlvm) impose an additional obligation. A sequence that consumes input before a later empty failure must report a committed failure. This raises two questions. Can the library recognize which composition rule the operands require? Can a shared sequencing body preserve the observations required by that rule?
+
+## Can the call signature choose a policy?
+
+The [control](examples/ReceiverChoice.cod) gives two receiver types, `Predicate` and `Accepted`, the same call method body. Each prints 10 and returns false for its first instance, then prints 20 and returns true if its second instance is invoked. Both pairs live in the same grammar owner g. Both have the closed contract `action[-> bool] from (@print) in g`, with no checked exceptions. The actions themselves do no parsing work. This isolates the interpretation of an ordinary return.
+
+```cod
+action predicate = deny <|> allow
+action flattened = left <|> right
+action received = forward(left)
+const ref pair = make Pair in g {
+    first = received
+    second = right
+}
+action forwarded = received <|> right
+```
+
+The two accepted rules represent successful parses of the empty string. For the last row the client explicitly selects a parser operation on the stored pair. Its adapter calls the prepared action, retains its Boolean result, then records empty success. The ordinary `pcl` choice decides whether to enter the other branch. The driver checks the result, the empty outcome and cursor zero. Each row below observes one invocation.
+
+| Operands and explicit policy | Trace | Result |
+| --- | --- | --- |
+| Predicates, bundled Boolean choice | 10, 20 | true |
+| Accepted rules, same Boolean choice | 10, 20 | true |
+| Accepted rules after forwarding the left action, same Boolean choice | 10, 20 | true |
+| Forwarded left and original right in typed fields, parser choice | 10 | false |
+
+Suppose a deterministic selector sees only the two invocation contracts in one fixed module interpretation. Its inputs in the first two rows are equal. Any test of membership in the incoming symbol sets also gives equal answers. Yet the required second-call counts are one and zero. The first return and trace prefix agree as well. An implementation must obtain another fact, for instance an explicit policy argument, a distinct wrapper or a constraint on the receiver. This example does not establish that any one of those designs is necessary.
+
+Run `bash papers/examples/ReceiverChoice.sh ../cod-seed` with the [66b1941 installation](https://github.com/e-wrks/cod-seed/tree/66b1941). Both installed booters gave the seven markers above. The [script](examples/ReceiverChoice.sh) accepts a second argument naming the booter. With `../cod-seed/build/checked/bin/cod-booter --probe` as the last two arguments it also gives Pair a call operator forwarding to `parse(self)` and binds that receiver to a new action. Both the inferred and explicitly checked bindings stopped at the binding with operand code 186. The direct field read and identity relay above work. Neither operation establishes that another combinator can select a policy on the returned composite.
+
+### What must survive another composition?
+
+The [language proposal](https://github.com/e-wrks/cod-lang/pull/72) separates the contract for invoking an action from information about its receiver. The following three lines are proposed alternatives in a library with parser receivers Q and R. The signature in the last line checks the same selection. The `on` clause states a receiver requirement. Its spelling is provisional.
+
+```cod
+action pair = q <|> r
+action checked:[-> bool] from (@reader, @reject) in G = q <|> r
+action typed:[-> bool] on Choice[Q,R] from (@reader, @reject) in G = q <|> r
+```
+
+Try composing p with each result. A factory can expose a concrete receiver such as `Choice[Q,R]` (suppressing other type parameters), or guarantee a nominal capability that covers several receiver types. A library can use an ordinary conditional implementation to recognize a pair of parser receivers. A [knowhow derivation](https://github.com/e-wrks/cod-lang/blob/f5ef0d1/spec/Calls.md#knowhow-relations) can supply a default given one prerequisite after ordinary selection finds no applicable implementation. A catch-all ordinary Boolean overload can prevent that fallback. A failed parse never reopens selection.
+
+There are two independent ways to lose the intended behavior.
+
+1. **At construction**, the inner factory may return a signature with insufficient evidence for the next choice. Test an imported result and a field reloaded after replacement. The receiving library must have enough public evidence for every allowed selection or reject the demand. A private optimization cannot supply a missing interface guarantee.
+2. **At invocation**, a correctly selected receiver may still share its checkpoint with its parent. On `ab`, [a shared checkpoint](AuthoringComposableParsers.md#when-does-a-group-have-its-own-diagnostic) produced the expectation `r` at 1 for both trees. Giving the outer choice a completed right operand recovered `!` at 2. Test both grouping orders, including a reused pair after a fresh run. The application should supply neither checkpoint nor retry order outside the expression.
+
+The second problem persists under perfect type inference. Conversely, a library can fix it with an explicit combinator before it has any new type system support.
+
+### How far can the existing sequencing method go?
+
+The [dependent reader](https://github.com/e-wrks/cod-seed/blob/66b1941/workloads/level-2/callback-transfers/Mapping.cod) composes `count >>= body` and `counted <&> is_empty`. One enclosing rejection handler prevents the mapper from running on a rejected count or short body. The [entry observer](https://github.com/e-wrks/cod-seed/blob/66b1941/workloads/level-2/callback-transfers/check.sh#L119-L127) saw exactly 2, 0 and 4. This is positive evidence for sharing the sequencing method when rejection can leave the invocation directly.
+
+To test its limits, compare the same action body with [explicit sequencing](https://github.com/e-wrks/cod-seed/blob/66b1941/booter/library/pcl/Choice.cod#L69-L107). On `ac`, consume `a` and then expect `b`. The enclosing choice must skip its fallback. Put the sequence under `attempt` and the fallback must see the restored input. Also give the first operation a live hint, let the second fail empty after a label, and compare the exact expectations after cleanup. Test a parser followed by an ordinary transformation and a parser-valued continuation requiring `join` separately. A parser-specific sequencing implementation is justified if a required observation fails and the reusable library cannot recover it at the existing boundary. The choice counterexample alone leaves that question open.
+
+For [the next experiment](https://github.com/e-wrks/cod-effects/issues/27), keep the existing client and the explicit-call comparator. Measure changes to complete grammar productions separately from library support. Record prepared receiver counts, retained storage, per-run allocations and compile cost as the chain grows. A new implementation must preserve the receiver selected before a rebind, authority and cleanup on construction failure, and dynamic restoration across rejection, reentry and a real exception. Hold the producer interface fixed and vary which receiver it returns. Compare an explicit reference result, a callable-only result and a receiver-constrained action. These are proposed tests.
 
 ## How does a pure function compose with an effectful expression?
 
@@ -225,7 +280,7 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-The action interface separates two decisions. An operation author specifies the receiver and the requirements for invoking it. A library author decides how results control subsequent invocations. One sequencing method can serve independent providers because the stored fields retain the selected receivers and the public contract accounts for both stages. A particular call can skip a stage while its contract still covers that stage’s requirements. Mapping and conjunction make this distinction observable with the same Boolean source.
+One CoD action interface supports shared sequencing across independent providers. In the measured choice example, equal invocation contracts admit different required second-call counts. Effect membership cannot distinguish them. Explicit parser choice gives the required empty success and the shared sequencing method still handles the tested dependent payloads. Whether receiver constraints can select the correct behavior through independently compiled factories and stored fields remains open. So does the question of where parser sequencing must preserve hints and commitment.
 
 The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. In the fixed-answer model the executor can retire its current activation once the next state records the pending work and its destination. Explicit tail transfer accounts for this dispatch step. Capturing a context across an independently authored procedure, or resuming one with exclusive cleanup, still needs a separate construction. The compiler test still ahead is to compile the shared operator once, admit an independently defined action through its declared contract, and preserve these observable boundaries.
 

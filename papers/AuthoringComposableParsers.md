@@ -994,6 +994,8 @@ The [Boolean operator][comp-bool] calls its second operand only if the first ret
 
 This gives a test for a reusable parser combinator. Putting a complete choice on the right should preserve its own error merge, whether the author names the choice or writes it inline. The explicit boundary demonstrates one implementation for this case. Whether the library can supply it for every nested use without making the author manage checkpoints remains open.
 
+The [receiver experiment](EffectfulLambda.md#can-the-call-signature-choose-a-policy) isolates another question. Two empty-input rules can expose the same call signatures and incoming symbols as two predicates. Successful false completes the parser choice while the predicate choice must call the second operand. The experiment supplies those policies explicitly. The [proposed receiver annotation](https://github.com/e-wrks/cod-lang/pull/72) concerns how to select a policy. Each selected parser choice still owes the grouping behavior above. [Research question #27](https://github.com/e-wrks/cod-effects/issues/27) tracks the distinction across libraries.
+
 ### Leaving before the mapper runs
 
 The [bind and map experiment][comp-map] places one rejection handler around the invocation of the composed action. Each action carries the requirement for the current handler. Rejection leaves the invocation before the next user operation can run.
