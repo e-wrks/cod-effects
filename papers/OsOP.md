@@ -19,7 +19,12 @@ We propose a declared or inferred capability contract for each action binding, w
 
 Two objects walk into a method. Who owns it?
 
-In CoD a third module can introduce them.
+Neither has to. In CoD a third module can introduce them.
+
+> **OOP gives behavior to objects.**\
+> **OsOP makes behavior a joint venture among objects.**
+
+A `knowhow` declares the terms of the venture. Its selected implementation owns the joint behavior. Here *owns* means taking responsibility for defining how the participants work together. The participating objects retain their own identities, storage owners and lifetimes.
 
 Suppose one author supplies a scan and another supplies a manifest entry. An integrating module knows when one matches the other. It can supply `CrossEq[ScannedSeal,ManifestSeal]`. That says something about **this pair**. Even perfect equality implementations for each type against itself would leave the cross-type question open. Conversely, the cross-type operation need not give either type a new member.
 
