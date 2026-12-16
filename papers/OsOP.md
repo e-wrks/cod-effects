@@ -1,4 +1,4 @@
-# OsOP — COP Revisited
+# OsOP — Capability-Oriented Programming Revisited
 
 Object**s**-Oriented Programming
 
@@ -34,23 +34,38 @@ The *s* in Object**s**-Oriented Programming is deliberately awkward. It puts a q
 
 There is ample precedent. [Common Lisp generic functions](https://www.lispworks.com/documentation/HyperSpec/Body/07_f.htm) organize methods around an operation. [Julia](https://docs.julialang.org/en/v1/manual/methods/) selects methods using multiple argument types. [Multi-parameter type classes](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/multi_param_type_classes.html) express constraints on several types. Our question concerns what the result of a joint operation can promise to the next independently authored caller.
 
-### Two readings of COP
+<a id="two-readings-of-cop"></a>
+
+### Will the Real COP Please Stand Up?
 
 In the object-capability tradition, a capability conveys authority. An object reference can designate the very object on which its holder is authorized to perform operations. [Watson and colleagues](https://www.usenix.org/legacy/events/sec10/tech/full_papers/Watson.pdf#page=16) use *capability-oriented programming* in this tradition.
 
 We briefly considered asking the incumbents to rename their field **Grant-Oriented Programming**. We lack the authority.
 
-The distinction matters even in this paper's smallest example. A program can know exactly how to compose two receivers while holding only readonly access to their owner. It cannot allocate the composite there. Conversely, allocation authority cannot establish an implementation of the operation. The two questions deserve to share a page.
+We do, however, have the `knowhow`.
 
-| Question | Evidence needed in this example |
-| --- | --- |
-| *May I?* | An actual owner, sufficient authority, permitted access and a live loan |
-| *Can we?* | A selected operation for these participants, with compatible contracts |
-| *Can we do it again?* | A result that satisfies the next operation's requirements |
+Our opening bid was bold.
+
+> **Keep the authority. We’ll take the acronym.**
+
+Then we remembered which language we were designing.
+
+**Why steal an acronym when you can overload it?**
+
+| COP | Dispatch on the question | Evidence needed in this example |
+| --- | --- | --- |
+| Traditional COP | *May I?* | An actual owner, sufficient authority, permitted access and a live loan |
+| OsOP’s COP | *Can we?* | A selected operation for these participants, with compatible contracts |
+
+A program can know exactly how to compose two receivers while holding only readonly access to their owner. It cannot allocate the composite there. Conversely, allocation authority cannot establish an implementation of the operation.
 
 We use the [proposed CoD definition of capability](https://github.com/e-wrks/cod-lang/blob/161eac0/docs/Glossary.md#capability). It guarantees the availability of specified operations for the participating types in their declared roles, including what a consumer can assume of the results. A CoD [`knowhow`](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#knowhow-constraints-and-free-operations) names a constraint on types and declares the free operations required of an implementation. Evidence for that constraint can answer a question about joint behavior. It grants no storage or allocation authority.
 
+> **Same acronym. Different arguments. Perfectly legal overloading.**
+
 ## One binding, seen from both sides
+
+Once we can do something together, *can we do it again?*
 
 ```cod
 action first = p <|> q
