@@ -95,7 +95,27 @@ The [private compiler experiment](https://github.com/e-wrks/cod-seed/blob/c33929
 | Map the left leaf and keep Step–Step available | The trial needed a twelve-line wrapper and two bindings. It replaced Step–Step with Mapped–Step. Keeping both would cost another six-line factory. |
 | Receive a named result from another module | A renamed result worked in a 73-line client supplying its own overloads. Selecting both imported factories under one name failed in both declaration orders. |
 
-The count of four factories is an observation for these two receiver types. Even if a fully expanded receiver type grows with every leaf, the stored tree can retain two callable fields per binary node. Neither a change in execution time nor a bound on code size follows from the written type. Compare a fixed public nominal guarantee, a concrete Choice storing typed actions, and evidence for a receiver and its result. In each design the client should be able to import one operation and add a new parser without enumerating its possible siblings.
+The count of four factories is an observation for these two receiver types. Even if a fully expanded receiver type grows with every leaf, the stored tree can retain two callable fields per binary node. Neither a change in execution time nor a bound on code size follows from the written type. The open question is whether a client can import one operation and add a new parser without enumerating its possible siblings.
+
+### Which guarantee survives a public result?
+
+The [language draft](https://github.com/e-wrks/cod-lang/pull/74) compares three interpretations of `Parser[T] → Parser[T] → Parser[T]`. Here T is the semantic result of a successful parse. The receiver types L and R may differ. In the candidate `knowhow` designs, `Parses[L,T]` denotes evidence for an operation on L. It cannot itself be a field holding a parser.
+
+Test a consumer compiled against the public signature of `select_rule`. Its provider can choose either of two parsers at run time. Both meet the same invocation contract. Retain the chosen action, map it from T to U, and combine it with an independently supplied parser of U. The client's grammar should be the same in all three trials.
+
+```cod
+action selected = select_rule(config)
+action translated = selected <&> convert
+action answer = translated <|> fallback
+```
+
+| Proposed guarantee | What might establish the next use | A result that would limit the design |
+| --- | --- | --- |
+| Nominal abstract `Parser[T]` | The producer promises a receiver conforming to the named protocol. The mapped receiver conforms at U. | The consumer needs the private concrete receiver to reach an operation. |
+| Independent `Parses[L,T]` proofs | A conditional implementation supplies the operation for each composite of eligible children. An adapter can supply it for an unrelated leaf. | The proof depends on an unexposed L, so a hidden choice can be invoked but cannot participate in a later composition. |
+| Both | A constrained implementation uses the nominal operations, and an external implementation can cover a receiver without that parent. | A direct implementation and the one based on conformance compete. The consumer cannot establish a unique interpretation. |
+
+In a second consumer, compose two results under the public `Alternative` requirement itself. Vary whether the required operation declares the callable result alone or also its receiver guarantee. Keep the implementation fixed. Repeating the test after adding a new leaf distinguishes evidence carried by a public operation from a set of special cases known when the client was written. Record which signatures, adapters, proofs and compiled bodies change. The three designs are proposed comparisons. None of the earlier concrete pairings establishes this general result.
 
 ### Can requirements distinguish overloads?
 
