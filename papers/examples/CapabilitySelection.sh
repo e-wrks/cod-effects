@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A non-parser control for capability-constrained overloads.
+# Isolate overload selection. A winning marker cannot establish how a
+# composed action behaves or which operations its result still supports.
 set -euo pipefail
 repo=$(realpath "${1:?supply the cod-seed repository}")
 mode=${3:-baseline}

@@ -1,4 +1,5 @@
-# Two receiver types expose identical calls. The last run chooses the parser policy explicitly.
+# What can one invocation tell us about the next composition?
+# These are ordinary CoD controls. No capability annotation is assumed.
 using "monad" (<|>)
 using "pcl" { ParseOutcome, ParseRun, fresh_run, ordered_choice, succeed }
 using symbol "std:io" @print
@@ -21,7 +22,8 @@ data Pair[owner G] {
     action second:[-> bool] from (@print) in G,
 }
 
-# Both rules accept the empty input. The value is their semantic result.
+# Both rules accept the empty input. Even a false value is a successful parse.
+# The caller chooses this adapter explicitly in the last observation.
 proc parse(pair:const Pair in G) -> bool where [const owner G] {
     own region run:ParseRun <- fresh_run(64:UInt64);
     val result <- true;
@@ -56,8 +58,14 @@ proc compare() -> void {
     action flattened = left <|> right;
     action received = forward(left);
     const ref pair = make Pair in g { first = received; second = right };
-    action forwarded = received <|> right;
+    action forwarded = pair.first <|> pair.second;
 
+    # The two calls agree on the value and on every printed marker.
+    assert !deny();
+    assert !pair.first();
+
+    # Keep the last two operands in the same fields. Vary the choice operation.
+    # The Boolean results describe the installed library, not a proposed parser rule.
     assert predicate();
     assert flattened();
     assert forwarded();

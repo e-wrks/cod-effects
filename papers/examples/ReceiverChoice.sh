@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Same signature, different required treatment of a normal false.
+# Test the two direct calls before comparing how a second call is selected.
 set -euo pipefail
 repo=$(realpath "${1:?supply the cod-seed repository}")
 booter=$(realpath "${2:-$repo/build/checked/bin/cod-booter}")
@@ -12,11 +12,16 @@ cd "$work"
 cp "$source_dir/ReceiverChoice.cod" .
 "$booter" --check-declarations ReceiverChoice.cod
 "$booter" --run ReceiverChoice.cod > observed
-diff -u <(printf '%s\n' 10 20 10 20 10 20 10) observed
+expected_trace() {
+    printf '%s\n' 10 10       # Direct predicate and stored rule both return false.
+    printf '%s\n' 10 20 10 20 # Boolean choice on predicates and on accepted rules.
+    printf '%s\n' 10 20 10    # The same two fields under Boolean and parser choice.
+}
+diff -u <(expected_trace) observed
 cat observed
 
 # Optional probe of the existing call operator profile, without proposed syntax.
-# A future successful binding must preserve the explicit parser's trace.
+# A successful binding tests invocation. Further composition is a separate question.
 if [[ ${3:-} == --probe ]]; then
     for binding in 'action combined = pair' 'action combined:[-> bool] from (@print) in g = pair'; do
         sed -e '/^proc forward/i const proc Pair.(())() -> bool from (@print) { return parse(self) }' \

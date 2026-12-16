@@ -1,6 +1,6 @@
 # Composing actions with the bundled `monad` library
 
-How can independent modules agree on a callable interface while choosing different ways to handle the same result? The [paper](../../papers/EffectfulLambda.md) studies what follows from the action contract and what the library must implement. This example tests that distinction with a shared set of operations.
+How can independent modules agree on a callable interface while choosing different ways to handle the same result? [Effectful Lambda](../../papers/EffectfulLambda.md#one-action-two-questions) and [OsOP](https://github.com/e-wrks/cod-effects/pull/29) use this client to test a proposed account of an action. The program exercises the installed library. Its successful calls leave open what a public result needs to guarantee for the next composition.
 
 ## What the library supplies
 
@@ -8,7 +8,7 @@ The [working specification](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536ad
 
 An `action[-> A] throwing X from F in O` is a computation that takes no arguments and produces an A on normal completion. Its receiver lives in O, X bounds its checked failures and F lists the dynamic bindings needed at invocation. Preparing the action selects the receiver. Invoking it twice under different bindings can produce different answers. [Reading an action type](protocol.md#reading-an-action-type)
 
-The authors of [freight](surface/freight.cod) and [audit](surface/audit.cod) supply operations and their invocation contracts. A third module writes [`request >>= book >>= report`](shipping.cod). Neither provider defines a sequencing method.
+The authors of [freight](surface/freight.cod) and [audit](surface/audit.cod) supply operations and their invocation contracts. A third module writes [`request >>= book >>= report`](shipping.cod). The second bind needs a guarantee about the result of the first. The [library experiment](https://github.com/e-wrks/cod-lang/blob/161eac0/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a generic caller can keep that guarantee through a `Monad` requirement.
 
 The [bundled library](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/booter/library/monad/__modu__.cod) stores the two operands of `>>=` in typed action fields in one owner. It passes the first action’s normal result to the second. Its public contract combines both checked-exception ceilings and both sets of required bindings. A failed first call skips the second.
 
