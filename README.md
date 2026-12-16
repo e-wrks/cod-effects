@@ -8,6 +8,7 @@ What does an operation keep from its construction, what does its caller supply, 
 4. [Software Defined HLVMs](papers/AlgebraicEffectsIsAllYouNeed.md) asks when a prebuilt reader can execute a new program expressed in an existing domain vocabulary.
 5. [The Cost of Composable Parsing](papers/CostOfComposableParsing.md) asks whether recursive grammar composition in CoD can bound native stack use and approach the cost of handwritten parsing.
 6. [What a Grammar Author Has to Write](papers/AuthoringComposableParsers.md) asks how clearly CoD and Megaparsec can express a grammar where operator declarations affect later expressions in the same file.
+7. [OsOP — COP Revisited](papers/OsOP.md) puts the plural in Objects-Oriented Programming. What can these objects do together, and can the result do it again?
 
 ## Companion programs
 
