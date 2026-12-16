@@ -43,7 +43,7 @@ The distinction matters even in this paper's smallest example. A program can kno
 | *Can we?* | A selected operation for these participants, with compatible contracts |
 | *Can we do it again?* | A result that satisfies the next operation's requirements |
 
-Here *capability* means support for specified operations. A CoD [`knowhow`](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#knowhow-constraints-and-free-operations) names a constraint on types and declares the free operations required of an implementation. Evidence for that constraint can answer a question about joint behavior. It grants no storage or allocation authority.
+We use the [proposed CoD definition of capability](https://github.com/e-wrks/cod-lang/blob/161eac0/docs/Glossary.md#capability). It guarantees the availability of specified operations for the participating types in their declared roles, including what a consumer can assume of the results. A CoD [`knowhow`](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#knowhow-constraints-and-free-operations) names a constraint on types and declares the free operations required of an implementation. Evidence for that constraint can answer a question about joint behavior. It grants no storage or allocation authority.
 
 ## An ordinary action already has a job
 
@@ -124,10 +124,11 @@ The division of labor is useful. Code can use a fixed composition policy while t
 
 ## Keeping a promise in a small model
 
-The [companion program](examples/OsOP.hs) uses Haskell to test the rule for the second operator. Its ordinary computation is `IO`, with the standard `Monad` implementation. It gives a gate and a token reader the **same underlying `IO Bool` computation**. A type parameter k records the policy at the boundary. The public result of the model operator keeps k and the normal result a. Its type drops both input receiver types.
+The [companion program](examples/OsOP.hs) uses Haskell to test the rule for the second operator. It gives a gate and a token reader the **same underlying `IO Bool` computation**. A type parameter k records the policy at the boundary. The result of the model operator keeps k and the normal result a. Its type drops both input receiver types.
 
 ```haskell
 newtype Action k a = Action { invoke :: IO a }
+    deriving (Functor, Applicative, Monad)
 
 class Presents r k a | r -> k a where
     present :: r -> Action k a
@@ -144,6 +145,19 @@ The two input types can differ. The shared variables k and a require agreement o
 
 The [functional dependency](https://downloads.haskell.org/ghc/9.10.3/docs/users_guide/exts/functional_dependencies.html) fixes one presentation per receiver type in this model. Multiple presentations of the same underlying computation use separate wrappers. This is a convenient restriction for the test. It does not prescribe CoD syntax, a global uniqueness rule for knowhows or a runtime dictionary layout.
 
+### Can a general helper keep a more specific promise?
+
+One caller sees only the ordinary sequencing operations.
+
+```haskell
+twice :: Monad m => m a -> (a -> m b) -> (b -> m c) -> m c
+twice p k h = p >>= k >>= h
+```
+
+With m fixed to `Action Parser`, the result still belongs to `Action Parser`. With m fixed to `Action Predicate`, it stays in that family. The helper never asks for choice. Its caller can choose again because the type of the result retains m. Replacing m in the result by an ordinary computation with the same answer would lose that guarantee.
+
+The ordinary case uses `Action Ordinary`. All three families share the underlying `IO` sequencing implementation in this model. Parser choice works at every result type in the model. Predicate choice requires a Boolean result. This is the property to reproduce through CoD's [proposed library requirement](https://github.com/e-wrks/cod-lang/blob/161eac0/spec/libraries/Monad.md#proposed-capabilities-for-composition). Haskell can quantify over m directly. CoD still needs to show how it expresses the relationship through ordinary type parameters and selected operations.
+
 Run from the repository root with GHC 9.10.3.
 
 ```sh
@@ -158,15 +172,20 @@ runghc -Wall -Werror papers/examples/OsOP.hs
 | Retryable rejection followed by the token pair | false | 40, 10 |
 | `(p <\|> q) <\|> (q <\|> r)` as gates | true | 10, 20, 20, 30 |
 | Same pair of pairs as tokens | false | 10 |
+| Gate pair through `twice` with two units, then choice | true | 10, 20, 30 |
+| Token pair through the same helper, then choice | false | 10 |
+| Map the token pair to an integer, then choose with 7 | 0 | 10 |
 
 For a negative control, append one extra line to the body of `main`, substituting each expression below for `EXPR` in turn.
 
 ```haskell
-    check "mixed" (EXPR) (True, [])
+    invoke (EXPR) >> pure ()
 ```
 
 * `gates <|> Token c`, `tokens <|> Gate c` and `Gate a <|> Token c` failed at the disagreement between policies.
 * `invoke gates <|> Gate c` and `a <|> c` lacked a presentation of bare `IO Bool`. An ordinary computation with a perfectly good bind did not thereby acquire a choice policy.
+* `start <|> start` lacked predicate or parser choice for `Action Ordinary Bool`. The mapped parser retained its policy, but `mapped <|> Token c` failed because the new result is an integer.
+* `(fromEnum <$> gates) <|> (fromEnum <$> gates)` failed because the two integer results no longer support predicate choice. Retaining the family through a transformation does not grant every operation at the new type.
 
 The test models only normal completion and a retryable rejection, represented here by a private exception. It does not model parser commitment, diagnostic merging or CoD's scoped rejection mechanism. It also omits obligations on ownership, lexical storage and allocation. The Haskell representation permits an explicit rewrapping. The result concerns inference and selection at the tested calls.
 
@@ -181,7 +200,7 @@ The following tests separate the language questions from the choice of backend.
 3. **Both kinds of choice.** Use the same imported operator for the two chains above. Reproduce the gate and token traces, the four ordinary parser outcomes and both diagnostics on `ab`. Also pass an action through a signature that intentionally exposes only ordinary sequencing. Identify every source edit needed to recover choice.
 4. **Independent authors.** Add a fresh receiver. Compare a nominal protocol, external knowhow evidence and a bridge between them. Keep the client unchanged and exercise an overlap. Account for which module selects the operation, and when. [Earlier three-way comparison](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7763312822)
 
-The [receiver proposal](https://github.com/e-wrks/cod-lang/pull/72) and [overload proposal](https://github.com/e-wrks/cod-lang/pull/74) explore parts of this problem. Neither establishes the mandatory capability rule. In particular, a signature for a binary knowhow method must give a generic consumer enough information to type the next application through the requirement itself. Inspecting the implementation of a private factory would evade the question.
+The [action proposal](https://github.com/e-wrks/cod-lang/blob/161eac0/spec/Calls.md#proposed-capability-contracts-for-actions) states the mandatory binding rule for an experiment. The [overload proposal](https://github.com/e-wrks/cod-lang/pull/74) addresses selection among eligible methods. A signature for a binary knowhow method must give a generic consumer enough information to type the next application through the requirement itself. Inspecting the implementation of a private factory would evade the question.
 
 ## Conclusion
 

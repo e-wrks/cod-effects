@@ -1,17 +1,20 @@
 {-# LANGUAGE FlexibleInstances, FunctionalDependencies, MultiParamTypeClasses #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 module Main where
 
 import Control.Exception (Exception, catch, throwIO)
 import Control.Monad (unless)
 import Data.IORef
 
+data Ordinary
 data Predicate
 data Parser
 newtype Action k a = Action { invoke :: IO a }
+    deriving (Functor, Applicative, Monad)
 
--- An ordinary computation uses IO's Monad. It supplies no rule for choice.
-ordinary :: IO a -> (a -> IO b) -> IO b
-ordinary = (>>=)
+-- A caller knows only Monad. Sequencing retains the computation family.
+twice :: Monad m => m a -> (a -> m b) -> (b -> m c) -> m c
+twice p k h = p >>= k >>= h
 
 -- An object presents one policy and normal result at this boundary.
 class Presents r k a | r -> k a where
@@ -49,6 +52,7 @@ main = do
         a = leaf 10 (pure False)
         b = leaf 20 (pure False)
         c = leaf 30 (pure True)
+        start = Action a :: Action Ordinary Bool
         observe label job expected = do
             writeIORef visits []
             value <- job
@@ -59,9 +63,16 @@ main = do
         gates = Gate a <|> Gate b
         tokens = Token a <|> Token b
         miss = Token (leaf 40 (throwIO Reject))
-    observe "ordinary" (ordinary a (\x -> leaf 20 (pure (not x)))) (True, [10,20])
+        keep x = twice x pure pure
+        mapped = fromEnum <$> tokens
+        fallback = Action (leaf 30 (pure 7)) :: Action Parser Int
+    check "ordinary" (twice start (\x -> Action (leaf 20 (pure (not x)))) pure)
+                     (True, [10,20])
     check "gate" (gates <|> Gate c) (True, [10,20,30])
     check "token" (tokens <|> Token c) (False, [10])
     check "retry" (miss <|> tokens) (False, [40,10])
     check "gate pairs" (gates <|> (Gate b <|> Gate c)) (True, [10,20,20,30])
     check "token pairs" (tokens <|> (Token b <|> Token c)) (False, [10])
+    check "bound gates" (keep gates <|> Gate c) (True, [10,20,30])
+    check "bound tokens" (keep tokens <|> Token c) (False, [10])
+    check "mapped" (mapped <|> fallback) (0, [10])
