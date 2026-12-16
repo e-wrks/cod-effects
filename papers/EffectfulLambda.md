@@ -19,7 +19,7 @@ What does `first()` do? What entitles the second line to use `first` as an opera
 
 This is a distinction between observations of the same binding. Construction and invocation are events in time. Both events can involve both aspects. A constructor must respect ownership and preserve evidence for later operations. An invocation must realize the behavior those operations promised.
 
-The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/161eac0/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which capabilities suffice. A useful test lets one account expose an omission in the other.
+The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/533a251/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which capabilities suffice. A useful test lets one account expose an omission in the other.
 
 ## What does a monad author supply?
 
@@ -34,7 +34,7 @@ const proc (>>=)[A, B, X1, X2, F1, F2].(())() -> B
 
 The exception parameters denote checked ceilings and the `from` parameters denote sets of canonical symbols. Quotation and reporting both use `@print`, so the union requires it once. Running the shipment can still print several times. `QuoteUnavailable` prevents entry into booking and reporting. The receiver selections are prepared during construction, while the caller installs today's tariff and reporting destination when running the workflow. A fresh composition creates an instance of a library-defined type. Ordinary compilation checks its concrete member and call contract. A shared entry can operate on the typed fields. [Freight declarations](../applications/monad/surface/freight.cod) · [Audit declarations](../applications/monad/surface/audit.cod)
 
-Our [library proposal](https://github.com/e-wrks/cod-lang/blob/161eac0/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
+Our [library proposal](https://github.com/e-wrks/cod-lang/blob/533a251/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
 
 ### Which bind has the monad laws?
 
@@ -78,15 +78,21 @@ The [earlier seven-marker control](https://github.com/e-wrks/cod-effects/blob/c0
 
 ### What must survive another composition?
 
-The [language proposal](https://github.com/e-wrks/cod-lang/pull/72) compares retaining receiver information alone with requiring a declared or inferred capability on every action binding. The following three lines are proposed alternatives in a library with parser receivers Q and R. The signature in the last line checks the same selection. The `on` clause states a receiver requirement. Its spelling is provisional.
+The [next experiment](https://github.com/e-wrks/cod-lang/blob/533a251/spec/Calls.md#proposed-capability-contracts-for-actions) gives each action binding a declared or inferred capability. M identifies a computation family. G is still the actual owner. The examples earlier in this paper use the installed action signature. Here the candidate spelling is `with M`.
 
 ```cod
 action pair = q <|> r
-action checked:[-> bool] from (@reader, @reject) in G = q <|> r
-action typed:[-> bool] on Choice[Q,R] from (@reader, @reject) in G = q <|> r
+action checked:[-> bool] in G = q <|> r
+action typed:[-> bool] with M in G = q <|> r
 ```
 
-Try composing p with each result. A factory can expose a concrete receiver such as `Choice[Q,R]` (suppressing other type parameters), or guarantee a nominal capability that covers several receiver types. A library can use an ordinary conditional implementation to recognize a pair of parser receivers. A [knowhow derivation](https://github.com/e-wrks/cod-lang/blob/f5ef0d1/spec/Calls.md#knowhow-relations) can supply a default given one prerequisite after ordinary selection finds no applicable implementation. A catch-all ordinary Boolean overload can prevent that fallback. A failed parse never reopens selection.
+Take M from a parameter with `Parser[M]` in scope. Try p with each of the three results. The second declaration checks the invocation contract and preserves the inferred family. The third checks M as well. The earlier [`on Choice[Q,R]` experiment](https://github.com/e-wrks/cod-lang/blob/161eac0/design/ActionReceiverConstraints.md) exposed the two receiver types. A generic operation should still establish what its caller can do next when the producer hides both.
+
+### When is a symbol required?
+
+In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Commit.cod) the grammar exists before a run installs `@input_rule`. Its later invocation reads the current view. Under the [proposed rule](https://github.com/e-wrks/cod-lang/blob/533a251/spec/Calls.md#head-prerequisites-and-implementation-environments) the author can omit the symbol list on the selected knowhow implementation and let the compiler infer it, or state `with (@input_rule)` there and check the promise. The head leaves the environment to the implementation. A symbol list never supplies the binding itself.
+
+Compare the two versions by adding an unsupplied `@trace` call to an invocation helper. The inferred environment should acquire the requirement. The written one should fail to cover it. Installing `@trace` inside the helper around that call should restore agreement. Move the same use to the construction procedure and check that a later installation around invocation cannot cover the earlier use. Preserve [family-wide checking](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#incoming-bindings-and-checked-departures) on each side. Ordinary procedures already infer transitive needs. CoD has no standalone procedure value.
 
 There are two independent ways to lose the intended behavior.
 
@@ -120,7 +126,7 @@ The count of four factories is an observation for these two receiver types. Even
 
 ### Which guarantee survives a public result?
 
-The [language draft](https://github.com/e-wrks/cod-lang/pull/74) compares three interpretations of `Parser[T] → Parser[T] → Parser[T]`. Here T is the semantic result of a successful parse. The receiver types L and R may differ. In the candidate `knowhow` designs, `Parses[L,T]` denotes evidence for an operation on L. It cannot itself be a field holding a parser.
+The [earlier receiver comparisons](https://github.com/e-wrks/cod-lang/blob/a634255/design/CapabilitySelection.md#earlier-receiver-comparisons) tested three interpretations of `Parser[T] → Parser[T] → Parser[T]`. Here T is the semantic result of a successful parse. The receiver types L and R may differ. In the candidate `knowhow` designs, `Parses[L,T]` denotes evidence for an operation on L. It cannot itself be a field holding a parser.
 
 Test a consumer compiled against the public signature of `select_rule`. Its provider can choose either of two parsers at run time. Both meet the same invocation contract. Retain the chosen action, map it from T to U, and combine it with an independently supplied parser of U. The client's grammar should be the same in all three trials.
 
@@ -177,7 +183,7 @@ The left operand is `twice (letter 10 'a') (\_ -> letter 20 'r') pure`. The fall
 
 The last two rows have the same final cursor. Only the last permits retry, and the fallback must start at zero. A comparison of the cursor alone would miss both obligations. A type that still supports choice after `twice` makes both expressions available. The library must also implement the difference between them.
 
-For CoD, compare [explicit sequencing](https://github.com/e-wrks/cod-seed/blob/66b1941/booter/library/pcl/Choice.cod#L69-L107) with the shared receiver body on the same input. Include a live hint, a later empty failure after a label and the expectations after cleanup. Test a parser followed by an ordinary transformation and a parser-valued continuation requiring `join` separately. If a library boundary can recover the observations, the ordinary body may still suffice. The reference run alone cannot decide that question.
+For CoD, compare [explicit sequencing](https://github.com/e-wrks/cod-seed/blob/66b1941/booter/library/pcl/Choice.cod#L69-L107) with the shared receiver body on the same input. Include a live hint, a later empty failure after a label and the expectations after cleanup. Test a parser followed by an ordinary transformation and a parser-valued continuation requiring `join` separately. If a library boundary can recover the observations, the ordinary body may still suffice. The [fixed CoD parser bind](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Sequence.cod) used `continue_with`. The [entry-offset replay](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7768375950) distinguishes the correct committed trace from the extra (30,1). The single native helper through a generic `Monad[M]` requirement remains open.
 
 For [the next experiment](https://github.com/e-wrks/cod-effects/issues/27), keep the existing client and the explicit-call comparator. Measure changes to complete grammar productions separately from library support. Record prepared receiver counts, retained storage, per-run allocations and compile cost as the chain grows. A new implementation must preserve the receiver selected before a rebind, authority and cleanup on construction failure, and dynamic restoration across rejection, reentry and a real exception. Hold the producer interface fixed and vary which receiver it returns. Compare an explicit reference result, a callable-only result and a receiver-constrained action. These are proposed tests.
 
