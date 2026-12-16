@@ -2,7 +2,7 @@
 
 ## Abstract
 
-How much of composition follows from the invocation contract of a CoD action? One sequencing method runs independently authored actions by retaining their receivers and combining their requirements. A control with two receiver types shows a limit. The actions have identical signatures, incoming symbols and owners. A normal false requires a second call for predicate choice and completes a successful parse for parser choice. A selector given only the invocation contracts must make the same decision in both cases. We test the two policies explicitly and propose selecting them through constraints on the actual receiver types. Automatic selection remains an experiment.
+How much of composition follows from the invocation contract of a CoD action? One sequencing method runs independently authored actions by retaining their receivers and combining their requirements. A control with two receiver types shows a limit. The actions have identical signatures, incoming symbols and owners. A normal false requires a second call for predicate choice and completes a successful parse for parser choice. A selector given only the invocation contracts must make the same decision in both cases. A private compiler experiment selected the two behaviors by concrete receiver type. Extending the result to another composition required additional overloads. We propose testing whether explicit capability requirements can replace that enumeration.
 
 We derive unit and associativity laws under matching observations of preparation, allocation and invocation. A finite owner budget gives a counterexample to unrestricted substitution. For fixed-answer delimited control we derive a local correspondence between explicit machine transitions and checked tail transfers. A reference program shows why the caller of each resumption still needs a separate representation.
 
@@ -73,6 +73,45 @@ There are two independent ways to lose the intended behavior.
 2. **At invocation**, a correctly selected receiver may still share its checkpoint with its parent. On `ab`, [a shared checkpoint](AuthoringComposableParsers.md#when-does-a-group-have-its-own-diagnostic) produced the expectation `r` at 1 for both trees. Giving the outer choice a completed right operand recovered `!` at 2. Test both grouping orders, including a reused pair after a fresh run. The application should supply neither checkpoint nor retry order outside the expression.
 
 The second problem persists under perfect type inference. Conversely, a library can fix it with an explicit combinator before it has any new type system support.
+
+### Is choice closed under composition?
+
+Fix a grammar owner, compatible run and input conventions, and a semantic result type T. Write `Parser[T]` for the class of computations that meet the parser protocol under those conditions. **Closure under choice** means that choosing between any two members produces another member, usable on either side of another choice. The invocation must account for both children's incoming requirements and checked departures. This statement assumes successful construction. It says nothing about whether regrouping changes a diagnostic.
+
+```cod
+action left = p <|> q
+action right = q <|> r
+action rule = left <|> right
+```
+
+The two inner choices require a way to combine leaves. The last line requires a way to combine the two **results**. Here q occurs twice. On the `ab` input the corresponding reference visits four leaves, commits at 1 and reports `r` at 1. Each occurrence runs once. For the three-leaf inputs the left and right groupings still disagree on the expected token. Closure permits both programs. Associativity would require agreement under the observations being compared.
+
+The [private compiler experiment](https://github.com/e-wrks/cod-seed/blob/c339295/workloads/level-3/action-receivers/README.md#what-authors-still-pay) used ordinary local `choose` overloads. The standard operator remained unchanged. The same expression selected predicate retry (10, 20) or successful parser false (10) from the receiver types. Independent invocation checkpoints preserved both three-leaf diagnostics after naming the intermediate. Removing the public receiver guarantee still permitted invocation, but the consumer could no longer prove a receiver-specific use.
+
+| Change to the caller | Additional support in the experiment |
+| --- | --- |
+| Allow both groupings over Step and Choice | Three six-line factories cover Step–Step, Step–Choice and Choice–Step. |
+| Combine two completed choices | A fourth six-line definition covers Choice–Choice. |
+| Map the left leaf and keep Step–Step available | The trial needed a twelve-line wrapper and two bindings. It replaced Step–Step with Mapped–Step. Keeping both would cost another six-line factory. |
+| Receive a named result from another module | A renamed result worked in a 73-line client supplying its own overloads. Selecting both imported factories under one name failed in both declaration orders. |
+
+The count of four factories is an observation for these two receiver types. Even if a fully expanded receiver type grows with every leaf, the stored tree can retain two callable fields per binary node. Neither a change in execution time nor a bound on code size follows from the written type. Compare a fixed public nominal guarantee, a concrete Choice storing typed actions, and evidence for a receiver and its result. In each design the client should be able to import one operation and add a new parser without enumerating its possible siblings.
+
+### Can requirements distinguish overloads?
+
+The [selection experiment](https://github.com/e-wrks/cod-lang/issues/73) separates the general question from callable syntax. The [seal driver](examples/CapabilitySelection.sh) gives two methods the same positional inputs and varies only what their authors require. E denotes a seal-specific equality head and C an independent ordering head on the same pair of types. The client's order import is renamed. Each method returns a distinct marker, so even a constant body reveals the chosen implementation. The method requesting both capabilities is written EC.
+
+| Offered methods | Visible E only, proposed | Visible E and C, proposed |
+| --- | --- | --- |
+| E, EC | E | EC |
+| E, C | E | Ambiguous |
+| E, C, EC | E | EC |
+
+If evidence only admits a method, E and EC tie when both apply. Giving precedence to a strict superset of the declared requirements picks EC. The last four controls add D, ordering with the arguments reversed. For E versus CD with all three proofs available, counting requirements picks CD. Inclusion leaves the two methods incomparable. Reversing a comparison is an independent capability here. Neither ordering head establishes the seal-specific E.
+
+Run `bash papers/examples/CapabilitySelection.sh ../cod-seed` with the [61a41fc](https://github.com/e-wrks/cod-seed/tree/61a41fc) checked booter. Of 22 inputs, the equality-only method ran in both interpretations and each direction of ordering ran independently. One order-only call reported missing evidence. Both compiler commands reported a profile limit on the other 17 inputs, including both source orders. The script's optional second argument selects a compiler. A third argument `candidate` checks the proposed results instead. These expectations have no implementation result yet.
+
+For the parser comparison, evidence must do more than distinguish two concrete overloads. Test one imported family with a parser method requiring independent proofs for the two receivers. Its result must be usable in the same family after forwarding, storage and another grammar edit. Test a mixed predicate and parser explicitly. Losing parser evidence must never silently turn a successful false into a request for another parse.
 
 ### How far can the existing sequencing method go?
 
@@ -280,7 +319,7 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-One CoD action interface supports shared sequencing across independent providers. In the measured choice example, equal invocation contracts admit different required second-call counts. Effect membership cannot distinguish them. Explicit parser choice gives the required empty success and the shared sequencing method still handles the tested dependent payloads. Whether receiver constraints can select the correct behavior through independently compiled factories and stored fields remains open. So does the question of where parser sequencing must preserve hints and commitment.
+One CoD action interface supports shared sequencing across independent providers. In the measured choice example, equal invocation contracts admit different required second-call counts. Effect membership cannot distinguish them. Concrete receiver selection and a checkpoint in each parser choice preserved the tested observations. Each new pairing required further library work. Whether one imported operation can preserve those guarantees for independently constrained receivers and its own results remains open. So does the question of where parser sequencing must preserve hints and commitment.
 
 The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. In the fixed-answer model the executor can retire its current activation once the next state records the pending work and its destination. Explicit tail transfer accounts for this dispatch step. Capturing a context across an independently authored procedure, or resuming one with exclusive cleanup, still needs a separate construction. The compiler test still ahead is to compile the shared operator once, admit an independently defined action through its declared contract, and preserve these observable boundaries.
 
