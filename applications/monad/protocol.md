@@ -4,6 +4,8 @@ What must an imported operator retain at construction, and what may it decide at
 
 ## The invocation contract
 
+These are the forms exercised by this client. The [paired research question](../../papers/EffectfulLambda.md#one-action-two-questions) concerns a further obligation on the same action. What can a library client compose with it, and what observations must that composition preserve? The examples below do not assume the proposed [capability guarantee](https://github.com/e-wrks/cod-lang/blob/161eac0/docs/Glossary.md#capability).
+
 ```text
 action[argument-types -> result-type] [throwing checked-exceptions] [from (effect-symbols)] in O
 action name:[argument-types -> result-type] [throwing checked-exceptions] [from (effect-symbols)] in O = receiver

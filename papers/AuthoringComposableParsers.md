@@ -994,6 +994,8 @@ The [Boolean operator][comp-bool] calls its second operand only if the first ret
 
 This gives a test for a reusable parser combinator. Putting a complete choice on the right should preserve its own error merge, whether the author names the choice or writes it inline. The explicit boundary demonstrates one implementation for this case. Whether the library can supply it for every nested use without making the author manage checkpoints remains open.
 
+The [receiver experiment](EffectfulLambda.md#can-the-call-signature-choose-a-policy) and [OsOP](https://github.com/e-wrks/cod-effects/pull/29) ask how one action can promise both correct invocation and further composition. The same two stored operands give true under Boolean choice and false under explicit parser choice. A [private compiler trial](EffectfulLambda.md#is-choice-closed-under-composition) uses local overloads and a separate checkpoint for each choice. It preserves both grouping diagnostics but needs another factory for two completed choices. The [commitment control](EffectfulLambda.md#the-family-survives-does-commitment) adds a test for sequencing. Even when both expressions still admit choice and finish at the same cursor, only one may enter the fallback.
+
 ### Leaving before the mapper runs
 
 The [bind and map experiment][comp-map] places one rejection handler around the invocation of the composed action. Each action carries the requirement for the current handler. Rejection leaves the invocation before the next user operation can run.

@@ -28,3 +28,10 @@ with another application.
 For example, ask how a library can compose independently authored actions and
 preserve their invocation requirements. Use a shipment trace to show when the
 second action runs or which failure reaches the caller.
+
+For generic calls, name the [judgment](https://github.com/e-wrks/cod-lang/blob/ae9b61ecb8939acba95f95d553457a84fd7d4e83/docs/Glossary.md#generic-calls-and-implementations)
+and the parameters that may vary. A successful call on one owner need
+not justify replacing a callable promised for two independent owners.
+When comparing calculi, say what is being rewritten and which observations
+an equivalence preserves. Distinguish constraint reduction, a fallback
+implementation and a decision by an invoked operation to retry.
