@@ -4,7 +4,7 @@
 
 When can one CoD action replace another in a program that will compose it again? We investigate a hypothesis shared with [OsOP — Capability-Oriented Programming Revisited](https://github.com/e-wrks/cod-effects/pull/29). Invocation and capability are two aspects of the same action. The invocation contract constrains what can happen when an action runs. Its capability contract constrains the operations in which it can participate and what those operations can promise about their results. We start with observations at invocation and ask which promises they justify.
 
-In a running CoD example, two calls return false with the same trace. Boolean choice needs a second call. A successful parse of false must stop. Keeping the two operands in the same fields and changing the operation changes the outcome. A second example tests the converse. A generic helper preserves the computation family, yet deciding whether a parser may retry still requires an account of consumption and rollback. A private CoD reader also returned loans into two surviving owners after its scratch session closed. Its forwarding helper recognized one body. General composition of that result remains open. They leave the form of the public contract open.
+In a running CoD example, two calls return false with the same trace. Boolean choice needs a second call. A successful parse of false must stop. Keeping the two operands in the same fields and changing the operation changes the outcome. A second example tests the converse. A generic helper preserves the computation family, yet deciding whether a parser may retry still requires an account of consumption and rollback. A private CoD reader also returned loans into two surviving owners after its scratch session closed. Its forwarding helper recognized one body. General composition of that result and the form of the public contract remain open.
 
 We examine sequencing laws under explicit assumptions about preparation, allocation, invocation and further use. A finite owner budget limits substitution. For fixed-answer delimited control, explicit tail transfer accounts for a dispatch step. A reference program shows why a reusable continuation still needs a representation of where each answer goes.
 
@@ -110,6 +110,25 @@ The [first choice experiment](https://github.com/e-wrks/cod-seed/tree/75424c6/wo
 
 The [imported relay](https://github.com/e-wrks/cod-seed/tree/67d54f2/workloads/level-3/action-invocation-and-dispatch#how-much-can-a-relay-promise) recognized one identity body. A library that stores or applies the action needs to know more. In the [structural proposal](https://github.com/e-wrks/cod-lang/blob/e898577/spec/Calls.md#structural-parameters-for-an-invocation), the invocation declares three owner roles. One ordinary input depends on all three. The result depends on the first and third. The question is whether a helper can preserve those relationships without importing the application's record types. Try replacing a stored reader before any call. A replacement exchanging two otherwise identical root loans in its result contract should fail even if the first client supplies one arena for both. [Field comparison](https://github.com/e-wrks/cod-lang/blob/e898577/design/ActionReceiverConstraints.md#replacing-a-reader-before-the-first-call)
 
+### Can one call justify a replacement?
+
+A successful call shows that a reader served **these** owners. Replacing a reader before its first invocation asks whether it can serve **every** permitted choice. We can isolate the difference without an action or a parser.
+
+Take [`compare_pair(shipping.parcel, warehouse.limit)`](https://github.com/e-wrks/cod-seed/blob/7bc0ded/workloads/level-3/scoped-unification/Both.cod#L27). The [helper](https://github.com/e-wrks/cod-seed/blob/7bc0ded/workloads/level-3/scoped-unification/Infer.cod) calls `relation(a,b)`. Name resolution gives us `cross_cmp` and its head `CrossComparable` under the spellings `relation` and `Relative`. Resolving an alias preserves an identity. It unfolds no definition.
+
+* **Matching** solves for the helper's parameters against known inputs. A and B match Parcel and Limit. U and V match shipping and warehouse. Applying the known **substitution** instantiates the signature. **Unification** can instead have unknowns on both sides, as in `(?A,Limit) = (Parcel,?B)`. Only flexible metavariables may be solved. [Unification and substitutions](https://www.cs.cmu.edu/afs/cs/Web/People/fp/courses/lp/lectures/06-unif.pdf#page=4)
+* **Argument compatibility** asks whether the caller can supply the two readonly loans. **Constraint resolution** asks what supplies `CrossComparable[Parcel,Limit]`. **Overload resolution** asks which methods apply and which, if any, wins. These are separate [judgments](https://github.com/e-wrks/cod-lang/blob/ae9b61ecb8939acba95f95d553457a84fd7d4e83/docs/Glossary.md#generic-calls-and-implementations) even if one traversal answers several of them.
+* **Implementation checking** asks whether the operation can meet the public promise. Write C(X,Y) for its fixed contract with the parcel in X and the limit in Y. Keep required L and R rigid and open the implementation's independent roles as flexible. Compare [skolemization in polymorphic subsumption](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/putting.pdf#page=18).
+
+```text
+required   ∀L.∀R.C(L,R)      rename in order   ∀X.∀Y.C(X,Y)
+offered    ∀T.∀S.C(S,T)      rename in order   ∀X.∀Y.C(Y,X)
+```
+
+**α-renaming** preserves the binder of each occurrence. The swapped occurrences rule out **α-equivalence**. Uses give the [binder correspondence](https://github.com/e-wrks/cod-lang/blob/35edfa8172163dffe7e5465e264360dec4642c00/design/ParameterUnification.md#what-may-the-checker-solve) L ↔ S, R ↔ T. A **binder permutation** supplies the private list `[R,L]` for public `[L,R]`, leaving exposed positions, labels and ordinary arguments intact. With just one private role S, `?S = L` leaves `L = R` unproved. A shared store may satisfy that equation at one call. It cannot justify admitting the implementation.
+
+Apply the same test to the proposed reader. Its fixed receiver owner G stays in scope while we vary S, P and N. For **capture-avoiding substitution**, suppose the actual for G is named S. In `∀S. Read(G,S)`, first rename the inner S to a fresh U. We get `∀U. Read(S,U)`, leaving the receiver fixed and the source free to vary. Exchanging two result dependencies while keeping the input fixed changes which target can be returned. The [private binding check](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7804081875) detected that exchange even with no call. The field declaration itself still stopped. This gives us a test for storage without prescribing a solver.
+
 ### What remains to do after a successful child?
 
 The proposed ordinary `(<|>)` takes two ready computations. The [unary reader](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/invocation/Mini.cod) still needs a context. Its rejection by choice is expected. A [seven-line adapter](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/invocation/Bridge.cod) obtains the context inside a niladic leaf. The adapted choice succeeds with an integer. Its application publishes the view separately. Even with zero ordinary inputs and an integer result, [two different checked exception types](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/limits/TwoErrors.cod) stopped construction at 16:23. Each self-pair worked.
@@ -192,6 +211,29 @@ The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/fd6e1bf/design/
 
 For the [new comparison](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#choice-and-sequencing-in-the-trial), write `either(p, q)` when the caller wants Boolean retry. In the parser case require `Alternative[M]` for `p <|> q` and retain the same capability after a normal result changes type. Count edits to the old clients. The preceding Boolean operator calls are controls for the released behavior. An unrelated conformance on the receiver must leave each selection alone.
 
+### Which demands may change?
+
+Use the [ordering library](https://github.com/e-wrks/cod-lang/blob/ae9b61ecb8939acba95f95d553457a84fd7d4e83/spec/libraries/Ordering.md#relations-between-the-four-heads) for this comparison. The [relay's own heads](https://github.com/e-wrks/cod-seed/blob/7bc0ded/workloads/level-2/knowhow/Vocabulary.cod) have no such rules.
+
+```cod
+knowhow CrossComparable[T,T] reduces to Comparable[T] where [T] {
+    cross_cmp = cmp
+}
+
+knowhow Eq[T] defaults via Comparable[T] where [T] {
+    proc (==)(a:const T in L, b:const T in R) -> bool
+        where [const owner L, const owner R] {
+        return cmp(a,b) == EQ
+    }
+}
+```
+
+The first declaration is a **constraint reduction**. Matching the diagonal redirects the demand before ordinary selection. The binary head becomes unary with one distinct pattern variable throughout. This pattern is *non-left-linear*. Both occurrences of T must match the same type identity. We cannot solve independent A and B to be equal just to fire the rule. If later substitution could change the answer, the demand stays pending. A rewrite need not reduce expression size. The [acyclic graph of declared relations](https://github.com/e-wrks/cod-lang/blob/ae9b61ecb8939acba95f95d553457a84fd7d4e83/spec/Calls.md#knowhow-relations) supplies a decreasing order on heads for those steps.
+
+The second declaration supplies a **fallback implementation** or **derivation**. It owns an equality body that uses a single prerequisite. Resolve ordinary equality first. Only when none applies can the fallback supply equality. Ambiguity, a failed check or a departure cannot trigger another attempt. [`defaults via`](https://github.com/e-wrks/cod-lang/pull/79) is the chosen working spelling. The [earlier library](https://github.com/e-wrks/cod-seed/blob/1259b0c/booter/library/cod/operators/Vocabulary.cod#L10) spells it `derives from`.
+
+Why does this matter for composition? If a method asks only for Eq, we may be able to supply it through Comparable today and directly tomorrow. Counting that proof as a declared requirement would let the same method change rank when the proof changed. The [scanner comparison](https://github.com/e-wrks/cod-lang/blob/7656c5a508ddeff3bcbcbe76de97d26a646bd73d/design/CapabilitySelection.md#does-the-fallback-change-rank) tests exactly this prediction. At invocation the already selected parser operation may try q after p rejects. It never reruns overload resolution.
+
 ### How far can the existing sequencing method go?
 
 The [dependent reader](https://github.com/e-wrks/cod-seed/blob/66b1941/workloads/level-2/callback-transfers/Mapping.cod) composes `count >>= body` and `counted <&> is_empty`. One enclosing rejection handler prevents the mapper from running on a rejected count or short body. The [entry observer](https://github.com/e-wrks/cod-seed/blob/66b1941/workloads/level-2/callback-transfers/check.sh#L119-L127) saw exactly 2, 0 and 4. This is positive evidence for sharing the sequencing method when rejection can leave the invocation directly.
@@ -270,6 +312,19 @@ In the lambda calculus account, a delimiter identifies how much of E to capture.
 We can put the two accounts side by side at the decision point. In calculus notation the author writes `reset(let x = shift k. policy(k) in file(x))`. The `let` tells us that `file` is the pending context. The `reset` tells us where that context ends. In a CoD program with an explicit remainder the policy can instead be handed a value with the readable contract `action[BookingOutcome -> FilingBatch] from (@report_base, @print) in O`. It may map a pure shelf rule over that value or apply it to each candidate outcome. To give the *direct-style* CoD author the same facility, the compiler must capture precisely the indicated context and restore its boundary on every resumption. That last condition matters even when every input and answer has the same type.
 
 ## Which equivalence could we establish?
+
+We use **reduction** for a directed step and **normalization** for reaching a specified normal form. **Conversion** allows the chosen equations in either direction. A claim of **definitional equality** must specify what the system equates by definition. For the proposed generic helper the following distinctions matter. The formulas are mathematical notation.
+
+| Expression or judgment | What changes |
+| --- | --- |
+| `(λx.e) v → e[x := v]` | Term β substitutes a value into a term. |
+| `(ΛA.e)[T] → e[A := T]` | Type application to a polymorphic term in System F still produces a term. |
+| Given `f : ∀A.τ`, infer `f[T] : τ[A := T]` | ∀-elimination instantiates the type without needing the body of f. |
+| `(λA:Type. Pair[A,A]) T → Pair[T,T]` | Type-operator β in System Fω computes a type. |
+
+The [System F typing rule](https://www.cl.cam.ac.uk/teaching/1718/L28/01-lambda-notes.pdf#page=13) helps explain explicit arguments. It leaves inference open. A dependent result in the reader motivates asking what type structure is needed. It does not by itself require [general type operators](https://pauillac.inria.fr/~remy/mpri/cours-fomega.pdf#page=11).
+
+In the [sequencing laws](#which-bind-has-the-monad-laws) η names the monadic unit. Here **η-equivalence** compares f with the wrapper `λx. f x`. Even when x is absent from the free variables of f, constructing the wrapper can consume the last space in its owner. To justify eliminating the wrapper, compare receiver binding, effects, cleanup and the next allocation.
 
 Start with call-by-value `shift/reset`, one kind of delimiter that can nest, and a fixed answer type R. Let D mark a delimiter and E the evaluation context between the operation and its nearest D. The reference calculus specifies the following reduction. These names are mathematical notation.
 
