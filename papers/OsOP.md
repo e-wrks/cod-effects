@@ -263,7 +263,7 @@ This separates a library migration from a question about the type system. Compar
 
 ## Which participant knows the environment?
 
-Take a client holding `action first:[-> bool] with M in G`. It knows the computation family M and the owner G. In the [proposed library](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#proposed-capabilities-for-composition), `Monad[M]` puts A and B on the method `(>>=)`. One implementation must support both steps of a Boolean to integer to Boolean transformation. Given `knowhow Parser[M] where [Monad[M], Alternative[M]]`, the client can also use choice at the intermediate result. Supporting both operations alone does not establish the parser protocol.
+Take a client holding `action first:[-> bool] with M in G`. It knows the computation family M and the owner G. In the [proposed library](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#proposed-capabilities-for-composition), `Monad[M]` puts A and B on the method `(>>=)`. One implementation must support both steps of a Boolean to integer to Boolean transformation. Given the [prerequisites](https://github.com/e-wrks/cod-lang/blob/df505962399373de93bf4517f1cb62901f4ef2ea/design/CapabilitySelection.md#selection-with-a-single-computation-family) in `knowhow Parser[M] ∀[Monad[M], Alternative[M]]`, the client can also use choice at the intermediate result. Supporting both operations alone does not establish the parser protocol.
 
 Suppose M is `TextParser`. This name identifies the family. Two different parser objects may belong to it. In a given module interpretation there is one selected `Parser[TextParser]` implementation. Compare two declarations of that same implementation in separate builds.
 
