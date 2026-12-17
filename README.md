@@ -3,12 +3,12 @@
 What does an operation keep from its construction, what does its caller supply, and what can another author add without changing it?
 
 1. [Composing Operations with Different Lifetimes](papers/ComposingAcrossLifetimes.md) asks when a scoped callback and a reusable plan agree on binding time, feedback and cleanup.
-2. [Effectful Lambda](papers/EffectfulLambda.md) and [OsOP](https://github.com/e-wrks/cod-effects/pull/29) investigate two aspects of one action. What must a call do to honor the capabilities its result promises? [The same stored operands](papers/EffectfulLambda.md#can-the-call-signature-choose-a-policy) expose two meanings of false.
+2. [Effectful Lambda](papers/EffectfulLambda.md) and [OsOP & COP](papers/OsOP.md) investigate two aspects of one action. What must a call do to honor the capabilities its result promises? [The same stored operands](papers/EffectfulLambda.md#can-the-call-signature-choose-a-policy) expose two meanings of false.
 3. [The Marginal Cost of Composition](papers/MarginalCostOfComposition.md) derives how much routing code changes when operations and enclosing scopes evolve independently.
 4. [Software Defined HLVMs](papers/AlgebraicEffectsIsAllYouNeed.md) asks when a prebuilt reader can execute a new program expressed in an existing domain vocabulary.
 5. [The Cost of Composable Parsing](papers/CostOfComposableParsing.md) asks whether recursive grammar composition in CoD can bound native stack use and approach the cost of handwritten parsing.
 6. [What a Grammar Author Has to Write](papers/AuthoringComposableParsers.md) asks how clearly CoD and Megaparsec can express a grammar where operator declarations affect later expressions in the same file.
-7. [OsOP — Capability-Oriented Programming Revisited](papers/OsOP.md) puts the plural in Objects-Oriented Programming. What can these objects do together, and can the result do it again? Its [paired experiment](papers/OsOP.md#when-the-right-type-makes-the-wrong-call) with [Effectful Lambda](https://github.com/e-wrks/cod-effects/pull/28) catches a wrong retry even when the result and cursor agree. [They have the authority. We have the `knowhow`.](papers/OsOP.md#will-the-real-cop-please-stand-up)
+7. [OsOP & COP](papers/OsOP.md) reads [two lines of CoD](papers/OsOP.md#a-joint-venture-with-a-return-customer) twice. **Objects-Oriented Programming** asks who supplies the joint behavior of two readers. **Capability-Oriented Programming** asks what their result promises when a third reader arrives. The [paired experiment](papers/OsOP.md#when-the-right-type-makes-the-wrong-call) catches a wrong retry even when the result and cursor agree. [They have the authority. We have the `knowhow`.](papers/OsOP.md#will-the-real-cop-please-stand-up)
 
 ## Companion programs
 

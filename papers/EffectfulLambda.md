@@ -2,9 +2,9 @@
 
 ## Abstract
 
-When can one CoD action replace another in a program that will compose it again? We investigate a hypothesis shared with [OsOP — Capability-Oriented Programming Revisited](https://github.com/e-wrks/cod-effects/pull/29). Invocation and capability are two aspects of the same action. The invocation contract constrains what can happen when an action runs. Its capability contract constrains the operations in which it can participate and what those operations can promise about their results. We start with observations at invocation and ask which promises they justify.
+When can one CoD action replace another in a program that will compose it again? We investigate a hypothesis shared with [OsOP & COP](OsOP.md). Invocation and capability are two aspects of the same action. The invocation contract constrains what can happen when an action runs. Its capability contract constrains the operations in which it can participate and what those operations can promise about their results. We start with observations at invocation and ask which promises they justify.
 
-In a running CoD example, two calls return false with the same trace. Boolean choice needs a second call. A successful parse of false must stop. Keeping the two operands in the same fields and changing the operation changes the outcome. A second example tests the converse. A generic helper preserves the computation family, yet deciding whether a parser may retry still requires an account of consumption and rollback. A private CoD reader also returned loans into two surviving owners after its scratch session closed. Its forwarding helper recognized one body. General composition of that result and the form of the public contract remain open.
+In a running CoD example, two calls return false with the same trace. Boolean choice needs a second call. A successful parse of false must stop. Keeping the two operands in the same fields and changing the operation changes the outcome. A second example tests the converse. A generic helper preserves the computation family, yet deciding whether a parser may retry still requires an account of consumption and rollback. A private CoD reader also returned loans into two surviving owners after its scratch session closed. Its forwarding helper recognized one body. The proposed cap identifies the family and bounds incoming symbols. Whether a general relay preserves that contract still needs a compiler comparison.
 
 We examine sequencing laws under explicit assumptions about preparation, allocation, invocation and further use. A finite owner budget limits substitution. For fixed-answer delimited control, explicit tail transfer accounts for a dispatch step. A reference program shows why a reusable continuation still needs a representation of where each answer goes.
 
@@ -34,7 +34,7 @@ const proc (>>=)[A, B, X1, X2, F1, F2].(())() -> B
 
 The exception parameters denote checked ceilings and the `from` parameters denote sets of canonical symbols. Quotation and reporting both use `@print`, so the union requires it once. Running the shipment can still print several times. `QuoteUnavailable` prevents entry into booking and reporting. The receiver selections are prepared during construction, while the caller installs today's tariff and reporting destination when running the workflow. A fresh composition creates an instance of a library-defined type. Ordinary compilation checks its concrete member and call contract. A shared entry can operate on the typed fields. [Freight declarations](../applications/monad/surface/freight.cod) · [Audit declarations](../applications/monad/surface/audit.cod)
 
-Our [library proposal](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
+Our [library proposal](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
 
 ### Which bind has the monad laws?
 
@@ -80,7 +80,7 @@ The [working rule for named instance methods](https://github.com/e-wrks/cod-lang
 
 ### What must survive another composition?
 
-The [candidate contract](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/Calls.md#proposed-capability-contracts-for-actions) gives each action binding a declared or inferred capability. M identifies a computation family. G is still the actual owner. The examples earlier in this paper use the installed action signature. Here the candidate spelling is `with M`.
+[OsOP and COP](OsOP.md#a-joint-venture-with-a-return-customer) ask complementary questions here. Who supplies the joint operation on q and r? What promise lets its result participate again? In the [candidate contract](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/Calls.md#asserting-and-forwarding-a-cap), M is a declared cap and G the receiver owner. The cap identifies the computation family and bounds the symbols that invoking its actions may require. A cap alone supplies no operation. The previous examples use installed signatures.
 
 ```cod
 action pair = q <|> r
@@ -88,11 +88,11 @@ action checked:[-> bool] in G = q <|> r
 action typed:[-> bool] with M in G = q <|> r
 ```
 
-Take M from a parameter with `Parser[M]` in scope. Try p with each of the three results. The second declaration checks the invocation contract and preserves the inferred family. The third checks M as well. The earlier [`on Choice[Q,R]` experiment](https://github.com/e-wrks/cod-lang/blob/161eac0d8d34ccb057af1a6a30311db651bc0dca/design/ActionReceiverConstraints.md) exposed the two receiver types. A generic operation should still establish what its caller can do next when the producer hides both.
+Declare `cap M` and require `Parser[M]` in the enclosing generic clause. The assertion `with M` checks that established cap. It never introduces a new parameter. Try p with each of the three results. The second declaration checks the invocation contract and preserves the inferred family. The third checks M as well. The earlier [`on Choice[Q,R]` experiment](https://github.com/e-wrks/cod-lang/blob/161eac0d8d34ccb057af1a6a30311db651bc0dca/design/ActionReceiverConstraints.md) exposed the two receiver types. A generic operation should still establish what its caller can do next when the producer hides both.
 
 ### Which owners belong to an invocation?
 
-A grammar can exist before its inputs and outlive its scratch sessions. Give an ordinary procedure, a direct receiver call and a stored action the same job. Each reads source in S, builds scratch state in P and publishes a tree in N. Only the action's receiver is fixed in G. Here is the [proposed action signature](https://github.com/e-wrks/cod-lang/blob/153992d34e121506a3c9257fb26959fb15ce1bb7/design/ActionReceiverConstraints.md#one-grammar-fresh-owners-on-each-call).
+A grammar can exist before its inputs and outlive its scratch sessions. Give an ordinary procedure, a direct receiver call and a stored action the same job. Each reads source in S, builds scratch state in P and publishes a tree in N. The receiver is fixed in G. Parsing names the cap already declared for this reader. The [proposed action signature](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/design/ActionReceiverConstraints.md#one-grammar-fresh-owners-on-each-call) binds the owners of each session separately.
 
 ```cod
 action parse:[
@@ -139,9 +139,21 @@ Can a ready parser return its fresh view directly through the caller's destinati
 
 ### When is a symbol required?
 
-In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Commit.cod) the grammar exists before a run installs `@input_rule`. Its later invocation reads the current view. Under the [proposed rule](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/Calls.md#head-prerequisites-and-implementation-environments) the author can omit the symbol list on the selected knowhow implementation and let the compiler infer it, or state `with (@input_rule)` there and check the promise. The head leaves the environment to the implementation. A symbol list never supplies the binding itself.
+In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Commit.cod) the grammar exists before a run installs `@input_rule`. Its later invocation reads the current view. How much must the client be ready to supply when the reader arrives from another author?
 
-Compare the two versions by adding an unsupplied `@trace` call to an invocation helper. The inferred environment should acquire the requirement. The written one should fail to cover it. Installing `@trace` inside the helper around that call should restore agreement. Move the same use to the construction procedure and check that a later installation around invocation cannot cover the earlier use. Preserve [family-wide checking](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#incoming-bindings-and-checked-departures) on each side. Ordinary procedures already infer transitive needs. CoD has no standalone procedure value.
+```cod
+export cap TextParser with (@input_rule, @reject, @trace);
+proc run(action p:[-> bool] with TextParser in G) -> bool
+    ∀[const owner G] {
+    return p()
+}
+```
+
+With only this public promise, run must account for all three symbols. Even a constant false receiver may reach run through that interface. No current operation need use trace. A later reader can need it without a change to the bind or choice implementations. This is the cost of an [environment ceiling on the cap](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/Calls.md#head-prerequisites-and-implementation-environments).
+
+Remove just `@trace` from the declaration. The constant and a reader needing only `@input_rule` still qualify. A reader reaching `@trace` through a helper fails admission. Install the trace handler locally around that use and admission succeeds. Move the use into a factory instead. A later installation around invocation cannot cover the earlier call. Conversely, creating or storing the reader alone does not incur its future invocation requirements.
+
+Infer ordinary requirements for the actual factory and knowhow operation bodies. Preserve [family-wide checking](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#incoming-bindings-and-checked-departures) after definite local discharge, including methods that will not run on this input. The [earlier design](https://github.com/e-wrks/cod-effects/blob/3a216d650ad85b4903732c9e2be8f623d2ae66b0/papers/EffectfulLambda.md#when-is-a-symbol-required) put a list on an implementation. Several implementations can serve a single cap. None should change the admission rule for the others.
 
 There are two independent ways to lose the intended behavior.
 
@@ -175,6 +187,15 @@ The count of four factories is an observation for these two receiver types. Even
 
 ### Which guarantee survives a public result?
 
+Compare `with TextParser` and `with Parser[TextParser]` on the same factory result. The applied promise requires a unique implementation of the canonical head in this interpretation. It publishes the evidence, including Monad and Alternative prerequisites, subject to ordinary visibility. A concrete cap-only result can leave those proofs to the client. In either case check the receiver, modes, access, owner, lifetime and departures independently.
+
+```cod
+action changed = twice(x, to_number, to_bit)
+action done = changed <|> fallback
+```
+
+The [same helper](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/design/ActionReceiverConstraints.md#the-single-parameter-test) uses only `Monad[M]`. Fix M to TextParser at the call. Let x succeed with false, to_number map it to `0:UInt64` and to_bit map zero to false. The client with Parser evidence can still choose after both binds. Each continuation must run once and fallback must stay idle. Now assume the client has no independent choice evidence. Weaken the producer’s public promise to the cap alone. The second line must fail there. An implementation that inspects the producer's private body to recover the missing proof would make the experiment inconclusive.
+
 The [earlier receiver comparisons](https://github.com/e-wrks/cod-lang/blob/fd6e1bf/design/CapabilitySelection.md#earlier-receiver-comparisons) tested three interpretations of `Parser[T] → Parser[T] → Parser[T]`. Here T is the semantic result of a successful parse. The receiver types L and R may differ. In the candidate `knowhow` designs, `Parses[L,T]` denotes evidence for an operation on L. It cannot itself be a field holding a parser.
 
 Test a consumer compiled against the public signature of `select_rule`. Its provider can choose either of two parsers at run time. Both meet the same invocation contract. Retain the chosen action, map it from T to U, and combine it with an independently supplied parser of U. The client's grammar should be the same in all three trials.
@@ -207,9 +228,9 @@ If evidence only admits a method, E and EC tie when both apply. Giving precedenc
 
 Run `bash papers/examples/CapabilitySelection.sh ../cod-seed` with the [61a41fc](https://github.com/e-wrks/cod-seed/tree/61a41fc) checked booter. Of 22 inputs, the equality-only method ran in both interpretations and each direction of ordering ran independently. One order-only call reported missing evidence. Both compiler commands reported a profile limit on the other 17 inputs, including both source orders. The script's optional second argument selects a compiler. A third argument `candidate` checks the proposed results instead. The [subsequent private compiler](https://github.com/e-wrks/cod-lang/issues/73#issuecomment-7763290400) matched those 22 predictions, including four ambiguities and two missing prerequisites. The tested subset could use one selected operation at a time. The full conditional implementations needed by the public action operator remained outside it.
 
-The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/df505962399373de93bf4517f1cb62901f4ef2ea/design/CapabilitySelection.md#selection-with-a-single-computation-family) distinguishes two methods with identical input patterns. Given that Parser requires Monad, adding Parser to a signature already requiring Monad makes it more specific. Adding Monad to one already requiring Parser changes nothing. A fallback can prove eligibility without giving the method a stronger signature. The [private experiment](https://github.com/e-wrks/cod-seed/blob/e7ba8814/workloads/level-3/action-contracts/README.md#environment-and-ranking) supplied the expanded sets externally. A [later native comparison](https://github.com/e-wrks/cod-seed/tree/54bf281/workloads/level-3/generic-action-architecture#selection-audit) derived the transitive requirements for unary heads and selected the stronger method in both orders. The general case remains open.
+The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/f15c630a67bdf4490348cb49e947bd506e176cff/design/CapabilitySelection.md#selection-with-a-single-computation-family) distinguishes two methods with identical input patterns. Given that Parser requires Monad, adding Parser to a signature already requiring Monad makes it more specific. Adding Monad to one already requiring Parser changes nothing. A fallback can prove eligibility without giving the method a stronger signature. The [private experiment](https://github.com/e-wrks/cod-seed/blob/e7ba8814/workloads/level-3/action-contracts/README.md#environment-and-ranking) supplied the expanded sets externally. A [later native comparison](https://github.com/e-wrks/cod-seed/tree/54bf281/workloads/level-3/generic-action-architecture#selection-audit) derived the transitive requirements for unary heads and selected the stronger method in both orders. The general case remains open.
 
-For the [new comparison](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#choice-and-sequencing-in-the-trial), write `either(p, q)` when the caller wants Boolean retry. In the parser case require `Alternative[M]` for `p <|> q` and retain the same capability after a normal result changes type. Count edits to the old clients. The preceding Boolean operator calls are controls for the released behavior. An unrelated conformance on the receiver must leave each selection alone.
+For the [new comparison](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/libraries/Monad.md#choice-and-sequencing-in-the-trial), write `either(p, q)` when the caller wants Boolean retry. In the parser case require `Alternative[M]` for `p <|> q` and retain the same capability after a normal result changes type. Count edits to the old clients. The preceding Boolean operator calls are controls for the released behavior. An unrelated conformance on the receiver must leave each selection alone.
 
 ### Which demands may change?
 
@@ -256,7 +277,7 @@ Explicit leading argument binding therefore suffices for this dependency in the 
 
 ### The family survives. Does commitment?
 
-The [Megaparsec control](examples/CommittedBind.hs) uses exactly the generic helper in the [OsOP model](https://github.com/e-wrks/cod-effects/blob/ad900fb/papers/OsOP.md#can-a-general-helper-keep-a-more-specific-promise). The helper sees only `Monad`. The caller uses choice on its result.
+The [Megaparsec control](examples/CommittedBind.hs) uses exactly the generic helper in the [OsOP & COP model](https://github.com/e-wrks/cod-effects/blob/ad900fb/papers/OsOP.md#can-a-general-helper-keep-a-more-specific-promise). The helper sees only `Monad`. The caller uses choice on its result.
 
 ```haskell
 twice :: Monad m => m a -> (a -> m b) -> (b -> m c) -> m c
@@ -492,9 +513,9 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-Invocation and capability constrain each other in the programs we examined. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The CoD examples establish the first distinction. The Megaparsec control supplies concrete observations for the second. A shared sequencing method worked on the shipment and the bounded reader. These results leave the general CoD action model open.
+Invocation and capability constrain each other in the programs we examined. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The CoD examples establish the first distinction. They predate the proposed cap kind. The Megaparsec control supplies concrete observations for the second. A shared sequencing method worked on the shipment and the bounded reader. These results leave the general CoD action model open.
 
-[OsOP](https://github.com/e-wrks/cod-effects/pull/29) asks what a result must retain so that its caller can compose it again. The experiment here asks what an implementation must do when that caller eventually invokes it. Both questions bear on the same proposed contract. An independently compiled consumer should be able to use the next operator and obtain the required trace without inspecting its producer's representation.
+[OsOP & COP](OsOP.md) asks who supplies a joint operation and what its result promises to the next caller. The experiment here asks what an implementation must do when that caller eventually invokes it. Both questions bear on the same proposed contract. An independently compiled consumer should be able to use the next operator and obtain the required trace without inspecting its producer's representation.
 
 The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. In the fixed-answer model the executor can retire its current activation once the next state records the pending work and its destination. Explicit tail transfer accounts for this dispatch step. Capturing a context across an independently authored procedure, or resuming one with exclusive cleanup, still needs a separate construction. The private reader delivered a fresh mixed-owner view. The choice experiment still used a single-word payload. A choice that forwards the view itself must preserve both the surviving loans and the diagnostic work owed after a child returns.
 
