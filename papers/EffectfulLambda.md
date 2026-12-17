@@ -92,19 +92,19 @@ Take M from a parameter with `Parser[M]` in scope. Try p with each of the three 
 
 ### Which owners belong to an invocation?
 
-A grammar can exist before its inputs and outlive its scratch sessions. Give an ordinary procedure, a direct receiver call and a stored action the same job. Each reads source in S, builds scratch state in P and publishes a tree in N. Only the action's receiver is fixed in G. Here is the [proposed action signature](https://github.com/e-wrks/cod-lang/blob/e898577/design/ActionReceiverConstraints.md#one-grammar-fresh-owners-on-each-call).
+A grammar can exist before its inputs and outlive its scratch sessions. Give an ordinary procedure, a direct receiver call and a stored action the same job. Each reads source in S, builds scratch state in P and publishes a tree in N. Only the action's receiver is fixed in G. Here is the [proposed action signature](https://github.com/e-wrks/cod-lang/blob/153992d34e121506a3c9257fb26959fb15ce1bb7/design/ActionReceiverConstraints.md#one-grammar-fresh-owners-on-each-call).
 
 ```cod
 action parse:[
     view Context[S,P,N] -> Parsed[S,N]
-    where [const owner S, owner P, owner N]
+    ∀[const owner S, owner P, owner N]
 ] with Parsing in G = reader
 
 view first := parse(one)
 view second := parse(two) where [s2 -> S, p2 -> P, n2 -> N]
 ```
 
-In the first call the context supplies the owner identities. The second checks them explicitly. Close each P before reading the corresponding source interval and root. Reenter the same action with the other context while the first result is pending. A valid result has fresh lexical slots and retains the original loans into S and N. Storing the first context in the grammar or borrowing a root from P would violate that contract.
+The [declaration clause](https://github.com/e-wrks/cod-lang/blob/ea49095e0877fc0f3da9f057043194ee78b6670c/spec/Calls.md#declaration-and-call-clauses) `∀[…]` binds S, P and N for each invocation. The ASCII spelling is `forall […]`. The first call infers them from the context. The second uses `where […]` to supply them explicitly. Close each P before reading the corresponding source interval and root. Reenter the same action with the other context while the first result is pending. A valid result has fresh lexical slots and retains the original loans into S and N. Storing the first context in the grammar or borrowing a root from P would violate that contract.
 
 The [first choice experiment](https://github.com/e-wrks/cod-seed/tree/75424c6/workloads/level-3/action-syntax-and-pcl) carried a Boolean, an integer or a nominal node index in a single payload word. The [later private reader](https://github.com/e-wrks/cod-seed/tree/67d54f2/workloads/level-3/action-invocation-and-dispatch#which-owner-supplies-a-result) returned a six-word Parsed through the ordinary result destination. After each P closed, [two calls](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/invocation/Independent.cod) still distinguished their sources and roots. A [third call](https://github.com/e-wrks/cod-lang/blob/95f67e2/design/ParameterUnification.md#a-reader-with-fresh-owners) paired the second source with the first session and tree. It returned [1,2). Both earlier copies retained [0,1). The first root now ended at 2.
 
@@ -207,22 +207,22 @@ If evidence only admits a method, E and EC tie when both apply. Giving precedenc
 
 Run `bash papers/examples/CapabilitySelection.sh ../cod-seed` with the [61a41fc](https://github.com/e-wrks/cod-seed/tree/61a41fc) checked booter. Of 22 inputs, the equality-only method ran in both interpretations and each direction of ordering ran independently. One order-only call reported missing evidence. Both compiler commands reported a profile limit on the other 17 inputs, including both source orders. The script's optional second argument selects a compiler. A third argument `candidate` checks the proposed results instead. The [subsequent private compiler](https://github.com/e-wrks/cod-lang/issues/73#issuecomment-7763290400) matched those 22 predictions, including four ambiguities and two missing prerequisites. The tested subset could use one selected operation at a time. The full conditional implementations needed by the public action operator remained outside it.
 
-The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/fd6e1bf/design/CapabilitySelection.md#selection-with-a-single-computation-family) distinguishes two methods with identical input patterns. Given that Parser requires Monad, adding Parser to a signature already requiring Monad makes it more specific. Adding Monad to one already requiring Parser changes nothing. A fallback can prove eligibility without giving the method a stronger signature. The [private experiment](https://github.com/e-wrks/cod-seed/blob/e7ba8814/workloads/level-3/action-contracts/README.md#environment-and-ranking) supplied the expanded sets externally. A [later native comparison](https://github.com/e-wrks/cod-seed/tree/54bf281/workloads/level-3/generic-action-architecture#selection-audit) derived the transitive requirements for unary heads and selected the stronger method in both orders. The general case remains open.
+The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/df505962399373de93bf4517f1cb62901f4ef2ea/design/CapabilitySelection.md#selection-with-a-single-computation-family) distinguishes two methods with identical input patterns. Given that Parser requires Monad, adding Parser to a signature already requiring Monad makes it more specific. Adding Monad to one already requiring Parser changes nothing. A fallback can prove eligibility without giving the method a stronger signature. The [private experiment](https://github.com/e-wrks/cod-seed/blob/e7ba8814/workloads/level-3/action-contracts/README.md#environment-and-ranking) supplied the expanded sets externally. A [later native comparison](https://github.com/e-wrks/cod-seed/tree/54bf281/workloads/level-3/generic-action-architecture#selection-audit) derived the transitive requirements for unary heads and selected the stronger method in both orders. The general case remains open.
 
 For the [new comparison](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#choice-and-sequencing-in-the-trial), write `either(p, q)` when the caller wants Boolean retry. In the parser case require `Alternative[M]` for `p <|> q` and retain the same capability after a normal result changes type. Count edits to the old clients. The preceding Boolean operator calls are controls for the released behavior. An unrelated conformance on the receiver must leave each selection alone.
 
 ### Which demands may change?
 
-Use the [ordering library](https://github.com/e-wrks/cod-lang/blob/ae9b61ecb8939acba95f95d553457a84fd7d4e83/spec/libraries/Ordering.md#relations-between-the-four-heads) for this comparison. The [relay's own heads](https://github.com/e-wrks/cod-seed/blob/7bc0ded/workloads/level-2/knowhow/Vocabulary.cod) have no such rules.
+Use the [ordering library](https://github.com/e-wrks/cod-lang/blob/ea49095e0877fc0f3da9f057043194ee78b6670c/spec/libraries/Ordering.md#relations-between-the-four-heads) for this comparison. The [relay's own heads](https://github.com/e-wrks/cod-seed/blob/7bc0ded/workloads/level-2/knowhow/Vocabulary.cod) have no such rules.
 
 ```cod
-knowhow CrossComparable[T,T] reduces to Comparable[T] where [T] {
+knowhow CrossComparable[T,T] reduces to Comparable[T] ∀[T] {
     cross_cmp = cmp
 }
 
-knowhow Eq[T] defaults via Comparable[T] where [T] {
+knowhow Eq[T] defaults via Comparable[T] ∀[T] {
     proc (==)(a:const T in L, b:const T in R) -> bool
-        where [const owner L, const owner R] {
+        ∀[const owner L, const owner R] {
         return cmp(a,b) == EQ
     }
 }
