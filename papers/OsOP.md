@@ -144,6 +144,8 @@ Both failures appeared in the [earlier comparison](https://github.com/e-wrks/cod
 
 A third error survives correct selection. In [one private CoD program](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/boolean-retry/Common.cod#L40-L62) the same receiver returned false as a predicate and as a parser. Ordinary `either` entered the second test. Parser choice stopped. Now reuse that prepared choice after a token reader misses. At 15c7a1d the parser entered the fallback after either a successful false or a successful true. The library had [mistaken the previous reader’s rejection for the outcome of this call](EffectfulLambda.md#whose-outcome-did-choice-observe).
 
+[Correcting choice](https://github.com/e-wrks/cod-seed/tree/579ebbdb93eb4bb13dccd51eb993d763e2814bfa/workloads/level-3/boolean-retry/after-miss#why-the-boundary-matters) required no change to the participating objects. The enclosing operation gave each child its own starting outcome. After that correction, [two executions of a bind](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7829056660) agreed even on the visits and still differed on the next diagnostic. The caller can observe what the whole operation remembers about earlier participants.
+
 ## A rule for the second operator
 
 Write `x : C[T]` to say that a binding presents capability C at normal result T. This is paper notation. In particular it does not put a knowhow application in a CoD storage slot. Assume the operands also satisfy the operation's actual owner, access, invocation and lifetime requirements.
