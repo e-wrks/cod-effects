@@ -107,6 +107,8 @@ Ordinary sequencing has real content. Prepare the operands once in written order
 
 There is a further distinction. The [ordinary reference case](https://github.com/e-wrks/cod-seed/blob/d62c26390523230d66e8c246ed2386b2e9f079d3/booter/library/monad/__modu__.cod#L13-L39) lends an existing target. A [reader returning a fresh record](EffectfulLambda.md#what-must-the-next-continuation-accept) needs new lexical slots on every invocation. One participant fills them, another borrows them, and the slots live within that invocation of the joint venture. Does the same Monad promise cover a chain that needs both a fresh record and a scalar?
 
+In [two successive choices](examples/DeferredChoices.md), the first participant selects a pricing policy that is itself a composition. The caller can stop there and enlist the selected policy in a new joint venture. A later change of market then affects only the client that asks for the selection again.
+
 Which thing is the monad? In the usual [mathematical reading of Haskell bind](https://www.haskell.org/onlinereport/haskell2010/haskellch6.html#x13-1330006.3.6), the family M supplies a computation at each result type. A ready action plays the role of M A. A unary effectful action plays the role of the continuation from A to M B. The latter consumes its input **when invoked**. The notation below omits modes, effects and owners.
 
 ```text

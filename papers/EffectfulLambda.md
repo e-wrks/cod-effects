@@ -323,6 +323,10 @@ The [parser bind](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b351
 
 The [attempted cases](https://github.com/e-wrks/cod-seed/tree/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind#scope-of-the-96-observations) used 43 lines of test support with both choices prepared. A 20-line wrapper invoked the outer choice explicitly. Both recovered the correct entry position. The experiment used the earlier nominal markers, scalar intermediates and local delivery cells. [A borrowed record](https://github.com/e-wrks/cod-seed/tree/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind#evidence-lifetime-and-limits) still blocked the generic bind. Test a parser-valued continuation requiring `join` separately.
 
+### Where can the caller stop?
+
+In the [two-market example](examples/DeferredChoices.md), a selector returns a ready pricing policy. Calling just the selector fixes the market. Tier and quantity can be supplied later, even after the market installation has expired. One client composes the saved policy with a fee. The other uses `join` to repeat the selection on demand. Under identical supplies the two clients computed 1151 and 751. Preserving an action through a return has an observable consequence even before we consider how to represent its cap.
+
 ### What must the next continuation accept?
 
 A reader delivers a saved offset and a loan of one tree. Its cleanup switches the reader to another tree. The next action needs the offset as it was at return and the selected tree as it is now. In a [private ordinary bind](https://github.com/e-wrks/cod-seed/tree/d62c26390523230d66e8c246ed2386b2e9f079d3/workloads/level-3/view-bind#native-paths), the producer initialized three lexical words. The continuation borrowed the record synchronously. Save a first result, run the bind, change the first tree and inspect the saved result, then run the bind again. The three scores were [75, 119, 75](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7830339878). The middle score combines 100 for the first tree, ten times the saved offset 1 and the current field 9.
