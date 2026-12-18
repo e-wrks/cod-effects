@@ -14,7 +14,7 @@ Working paper · [Executable model](examples/OsOP.hs) · [Composition question](
 
 ## Abstract
 
-What can independently authored objects do together, and what does the result promise to the next caller? We study a hypothesis with [Effectful Lambda](https://github.com/e-wrks/cod-effects/pull/28). **Objects-Oriented Programming (OsOP)** gives the participants a joint operation through a `knowhow` implementation. **Capability-Oriented Programming (COP)** bounds the effects their work can require. In our proposal a capability is a set of effect symbols. The next author can compose two actions by writing a single operator. The compiler checks both the operation and the effects that can reach its caller.
+What can independently authored objects do together, and what does the result promise to the next caller? We study a hypothesis with [Effectful Lambda](https://github.com/e-wrks/cod-effects/pull/28). **Objects-Oriented Programming (OsOP)** gives the participants a joint operation through a `knowhow` implementation. A declaring head distinguishes even identically named operations on the same operands. A second head can share an existing operation explicitly. **Capability-Oriented Programming (COP)** bounds the effects their work can require. In our proposal a capability is a set of effect symbols. The next author can compose two actions by writing a single operator. The compiler checks both the operation and the effects that can reach its caller.
 
 We propose a nominal `cap` identifying a computation family and bounding its incoming environment. Evidence for a `knowhow` supplies the operations the participants can use together. In a small typed model a general sequencing helper preserves the distinction between predicate choice and parser choice. A second experiment exposes a limit of that model. Two implementations preserve the same static guarantee, produce the same failure and leave the same cursor. One still makes an extra call. In a private CoD program the same saved invocation also supported two different operations. Each caller’s public promise fixed its operation during preparation. We ask which guarantees belong in CoD’s action contract and which a library must establish in its implementation. In another private trial one generic helper sequenced ordinary actions and parsers. The parser implementation retained commitment across both binds. The trials use earlier nominal markers or local caps. We propose a further test in which two families share every symbol and only one inherits the operation.
 
@@ -37,6 +37,34 @@ In the smaller [CoD example](https://github.com/e-wrks/cod-seed/blob/b27eb80/wor
 The *s* in Object**s**-Oriented Programming is deliberately awkward. It puts a question into what used to be the most comfortable part of the name. Which objects, in which roles, under whose interpretation? The operands can be ordered. Knowing how to compare a scan to an entry need not establish the reverse comparison.
 
 There is ample precedent. [Common Lisp generic functions](https://www.lispworks.com/documentation/HyperSpec/Body/07_f.htm) organize methods around an operation. [Julia](https://docs.julialang.org/en/v1/manual/methods/) selects methods using multiple argument types. [Multi-parameter type classes](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/multi_param_type_classes.html) express constraints on several types. Our question concerns what the result of a joint operation can promise to the next independently authored caller.
+
+### Two joint ventures called cmp
+
+One depot routes heavy parcels. Another routes bulky ones. Neither author should have to consult a registry before calling a comparison `cmp`. Suppose the two authors agree on the operand types, labels, access, result and effects. Can a client still tell their operations apart?
+
+Take [two parcels](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/design/ModuleWorlds.md#two-orders-for-the-same-parcels). Parcel a weighs 12 and occupies 3 units of space. Parcel b weighs 8 and occupies 5. With ascending comparisons, the client should get two different answers.
+
+```cod
+using "./shipping.cod" { ByWeight, ByVolume }
+
+val heavy <- ByWeight::cmp(a,b)
+val bulky <- ByVolume::cmp(a,b)
+```
+
+Predict `GT` and `LT`. Under the [proposed rule](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/Calls.md#knowhow-operation-identity-and-calls) each head declares its own operation family. A client can select them under short names such as `compareWeight` and `compareVolume`. Opening both as `cmp` asks for conflicting bindings. Which overload is most specific within a family matters only after the caller has identified the family.
+
+Suppose the freight office uses precisely the first comparison.
+
+```cod
+knowhow FreightOrder[T] {
+    using ByWeight[T]::cmp
+    proc surcharge(x:const T in O) -> UInt64 ∀[const owner O]
+}
+```
+
+The freight office has joined one venture. Has it joined every venture the other office runs? Add a second requirement, `weigh`, to ByWeight. A generic helper given only FreightOrder can compare and assess the surcharge. It still needs a separate promise to weigh a parcel. The [whole-head prerequisite](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/Calls.md#sharing-an-operation-by-using) expresses that stronger demand. The [equality proposal](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/libraries/Ordering.md#same-type-equality) shows how a head can also refer to a free operator and state which signature it needs.
+
+Both a cap and a knowhow can name a member and deliberately share it through `using`. The former shares an effect symbol. The latter shares an operation family. The first identity determines which installation can answer a request. The second determines which joint operation the client means. [Effectful Lambda](EffectfulLambda.md#can-substitution-change-a-comparison) tests what happens when the caller also calls its own operation `cmp`. These are design predictions.
 
 ## A joint venture with a return customer
 
@@ -109,7 +137,7 @@ action book:[Quote -> BookingOutcome] from (@print) in O = limit
 action workflow = request >>= book >>= report
 ```
 
-Our candidate default for ordinary computations is **Monad**. Let the `monad` library define the `Monad` knowhow, with `(>>=)` among its required free operations, and supply the basic implementation. Keep this client as the compatibility control. In the trial spelling we can omit `from (@print)` on the action and check whether the same requirement reaches the caller through the implementation. Count any source changes separately from changes to the trace.
+Our candidate default for ordinary computations is **Monad**. Let the `monad` library define the `Monad` knowhow, with [`Monad::(>>=)`](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/libraries/Monad.md#proposed-capabilities-for-composition) available as `(>>=)`, and supply the basic implementation. Keep this client as the compatibility control. In the trial spelling we can omit `from (@print)` on the action and check whether the same requirement reaches the caller through the implementation. Count any source changes separately from changes to the trace.
 
 By *default* we mean the proposed library convention for an ordinary action. A [`defaults via` declaration](https://github.com/e-wrks/cod-effects/blob/965443c3fb315b063ffae391565b3bc8f30d1c6a/papers/EffectfulLambda.md#which-demands-may-change) makes a different promise. It supplies a fallback body through a prerequisite. For example, a library can use comparison to implement equality when no ordinary equality applies. Calling `request >>= book` tells us neither that the library used such a declaration nor that the result supports parser choice.
 
@@ -393,7 +421,7 @@ The [private CoD experiment](https://github.com/e-wrks/cod-seed/tree/b27eb80/wor
 
 The following tests separate the language questions from the choice of backend.
 
-1. **Library ownership.** Make `>>=` a required free operation of a library-defined `Monad` and supply an ordinary implementation in `monad`. Replay the [shipment client](../applications/monad/shipping.cod) and compare the inferred form. Check the borrowed intermediate and the explicit `join` as well as the simple chain. Give a separate parser implementation a continuation that rejects after progress. Check which party preserves commitment and hints.
+1. **Library ownership.** Publish `>>=` as an operation of a library-defined `Monad` and supply an ordinary implementation in `monad`. Replay the [shipment client](../applications/monad/shipping.cod) and compare the inferred form. Check the borrowed intermediate and the explicit `join` as well as the simple chain. Give a separate parser implementation a continuation that rejects after progress. Check which party preserves commitment and hints.
 2. **Public result.** Have an independently compiled factory return either of two private parsers. Forward its result, store it, rebind it and map it from Boolean to integer. Both sides of another integer choice must work. Reject a predicate on a parser return path. Count the receiver types the caller has to name.
 3. **Both kinds of choice.** Use `either` for Boolean retry and `(<|>)` for parsers. Reproduce the gate and token traces, the four ordinary parser outcomes and both diagnostics on `ab`. Also pass an action through a signature that intentionally exposes only ordinary sequencing. Require missing parser evidence to be diagnosed at a subsequent parser choice.
 4. **Independent authors.** Add a fresh receiver. Compare a nominal protocol, external knowhow evidence and a bridge between them. Keep the client unchanged and exercise an overlap. Account for which module selects the operation, and when. [Earlier three-way comparison](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7763312822)
@@ -402,7 +430,7 @@ The [action proposal](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f2
 
 ## Conclusion
 
-**OsOP** locates the joint behavior. The library can supply a choice operation for readers whose authors never collaborated. **COP** states which effects invoking their composition may require. A shared effect set alone supplies no choice operation. After changing a result twice, the client can still ask for choice without seeing a single concrete reader. In our typed model the caller could still choose after a helper used only `Monad`. The same model admitted an implementation that made an observable extra call after consuming input. Type checking established availability. It left commitment unproved.
+**OsOP** locates the joint behavior. The parcel example predicts that separately declared families can coexist even when every argument agrees. Shared identity requires a deliberate reference. The library can supply a choice operation for readers whose authors never collaborated. **COP** states which effects invoking their composition may require. A shared effect set alone supplies no choice operation. After changing a result twice, the client can still ask for choice without seeing a single concrete reader. In our typed model the caller could still choose after a helper used only `Monad`. The same model admitted an implementation that made an observable extra call after consuming input. Type checking established availability. It left commitment unproved.
 
 In private CoD runs, the same sequencing helper used the ordinary and parser implementations on scalar intermediates. In a separate comparison, an identical invocation tag supported two different compositions because each demand already fixed its operation. Whether an independent reader can recover both promises remains open.
 

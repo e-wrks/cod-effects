@@ -4,7 +4,7 @@
 
 What must application preserve when an argument carries a live loan or a computation that may run later? In the call-by-value λ-calculus, β-reduction substitutes the evaluated argument for a bound variable. A single CoD call can deliver both a saved counter reading and a loan of the counter that cleanup has since changed.
 
-We propose a rule for ordinary sequencing in CoD. Evaluate the producer once, receive its result in fresh lexical bindings and pass it according to the continuation's declared parameter contract. Receiving an action leaves its invocation to the consumer. With [OsOP & COP](OsOP.md), we distinguish the joint operation supplied by a `knowhow` implementation from the capability declared by a `cap`, the set of effect symbols an invocation may require. This distinction lets us ask whether a reduction preserves both the selected operation and the handler reached at use.
+We propose a rule for ordinary sequencing in CoD. Evaluate the producer once, receive its result in fresh lexical bindings and pass it according to the continuation's declared parameter contract. Receiving an action leaves its invocation to the consumer. With [OsOP & COP](OsOP.md), we distinguish the joint operation supplied by a `knowhow` implementation from the capability declared by a `cap`, the set of effect symbols an invocation may require. A proposed test gives the caller and the callee different comparisons named `cmp`. A reduction must preserve the identity of the selected operation as well as the handler reached at use.
 
 In one experiment, two increments each returned 42 whether the caller kept a loan or took a copy. The original counter ended at 42 in the first run and 41 in the second. In another, replacing a parser's sequencing protocol with ordinary nested calls allowed an incorrect retry. These examples test rewrites against observable state, effects and cleanup as well as returned answers. We also examine delimited control at a fixed answer type. A general operational correspondence remains open.
 
@@ -61,6 +61,39 @@ What if the body ignores its argument? Keep `view a := observe(n)`, print zero a
 
 For an already constructed Ordinary composition, let x and k denote the selected actions. Model its invocation as `(λa. k(a)) (x())`. The argument can itself be a [selected action](#where-can-the-caller-stop). Evaluating x once can deliver that selection to k, which may discard it or invoke it under a later supply. The [proposal for bind](#what-must-the-next-continuation-accept) makes the intervening reception and argument check explicit. Other protocols can have additional work, as the [parser's commitment rule](#the-family-survives-does-commitment) demonstrates.
 
+### Can substitution change a comparison?
+
+The two [parcel policies](OsOP.md#two-joint-ventures-called-cmp) deliberately agree on the types, the spelling `cmp` and the absence of effects. Consider this helper under the [operation identity proposal](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/Calls.md#knowhow-operation-identity-and-calls).
+
+```cod
+# weight.cod
+using "ordering" Ordering
+using "./shipping.cod" ByWeight { cmp }
+
+export proc weight(a:const T in L, b:const T in R) -> Ordering
+    ∀[T, ByWeight[T], const owner L, const owner R] {
+    return cmp(a,b)
+}
+```
+
+The caller selects a different comparison under the same short name. It also selects the weight head carrying the required implementation.
+
+```cod
+using "./weight.cod" weight
+using "./shipping.cod" { ByWeight, ByVolume { cmp } }
+
+val first <- weight(a,b)
+val second <- cmp(a,b)
+```
+
+Assume the arguments have been evaluated once and the two loans are live. For the [example parcels](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/design/ModuleWorlds.md#two-orders-for-the-same-parcels), predict `GT` then `LT`. Replacing the first call with the text `cmp(a,b)` and resolving it again at the use site predicts `LT` twice.
+
+To see the β step, let `w` denote the operation already resolved for ByWeight with the selected evidence. In the body of `λx. λy. w(x,y)`, substituting the two argument values leaves `w` untouched. The caller’s local meaning of `cmp` plays no role in that substitution. Renaming a binder avoids variable capture. Preserving the resolved family and its implementation also prevents the rewrite from changing a free reference.
+
+How often would the answer expose that mistake? In a finite model let each parcel’s mass and volume range independently over 1, 2 and 3. Of the 81 ordered pairs, each comparison gives each of `LT`, `EQ` and `GT` on 27 pairs. The two orders agree on 27 pairs. Rebinding the first call to the volume comparison changes the answer on the other 54. This count tests the example’s ability to distinguish the rewrites. Compiler behavior under the proposed syntax remains untested.
+
+A useful positive control replaces the call inside the helper with `ByWeight::cmp(a,b)`. Both versions should agree even when the caller reverses its selections. A [shared member](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/Calls.md#sharing-an-operation-by-using) permits the same comparison through FreightOrder with the same evidence. It gives no proof of an unrelated operation on the source head. This test concerns the meaning of a rewrite. It requires no particular runtime representation of evidence.
+
 ## What does a monad author supply?
 
 In the [shipment client](../applications/monad/shipping.cod), `request >>= book >>= report` uses sequencing twice. In the first pair, `first` produces a quote and `next` accepts it. The bundled library constructs a receiver in the actual owner of the operands. Its call method is short.
@@ -74,7 +107,7 @@ const proc (>>=)[A, B, X1, X2, F1, F2].(())() -> B
 
 The exception parameters denote checked ceilings and the `from` parameters denote sets of canonical symbols. Quotation and reporting both use `@print`, so the union requires it once. Running the shipment can still print several times. `QuoteUnavailable` prevents entry into booking and reporting. The receiver selections are prepared during construction, while the caller installs today's tariff and reporting destination when running the workflow. A fresh composition creates an instance of a library-defined type. Ordinary compilation checks its concrete member and call contract. A shared entry can operate on the typed fields. [Freight declarations](../applications/monad/surface/freight.cod) · [Audit declarations](../applications/monad/surface/audit.cod)
 
-Our [library proposal](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
+Our [library proposal](https://github.com/e-wrks/cod-lang/blob/0371df9b3ce71d7e7c01dbb4f419283f58bf12e4/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish its required operation `Monad::(>>=)` under the short spelling `(>>=)`, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
 
 ### Which bind has the monad laws?
 
@@ -738,7 +771,7 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-The question behind *Effectful Lambda* is what the evaluated argument of a λ-application must preserve. In the cases studied here, a caller can distinguish a saved value, a live target and a computation waiting for its next invocation. The proposed CoD account gives each a precise reception rule and checks each use against its own formal. The counter experiments show why those distinctions matter. They leave open a general proof that well-typed applications preserve them through every exit and later composition.
+The question behind *Effectful Lambda* is what the evaluated argument of a λ-application must preserve. In the cases studied here, a caller can distinguish a saved value, a live target and a computation waiting for its next invocation. The proposed CoD account gives each a precise reception rule and checks each use against its own formal. The proposed comparison test adds a second obligation for a rewrite. Keep the operation identity of a free reference when substituting the delivered argument. The counter experiments show why those distinctions matter. They leave open a general proof that well-typed applications preserve them through every exit and later composition.
 
 We can check an invocation’s effects against a capability and still need the selected operation to explain its behavior. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The Megaparsec control and the private CoD reader both distinguish a committed failure from a retry at the original cursor. One generic client used two library implementations of sequencing. The parser implementation preserved consumption through an empty final success. This establishes the distinction for scalar intermediates with nominal markers. The proposed cap kind and general action model remain open.
 
