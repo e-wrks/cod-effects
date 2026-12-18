@@ -135,12 +135,14 @@ action done = first <|> r
 
 As predicates, these computations ask whether any test succeeds. The answer is true after visits 10, 20, 30. As parsers, p succeeds without consuming input and returns the semantic value false. The answer is false after visit 10. Only a retryable rejection could justify trying q. In the [companion CoD control](https://github.com/e-wrks/cod-effects/blob/ead65ed/papers/EffectfulLambda.md#can-the-call-signature-choose-a-policy), the last two observations use the same stored operands under two explicit operations.
 
-There are two distinct failures.
+A caller can lose the intended operation at either application.
 
 1. **Choose from the invocation contract alone.** A deterministic selector given identical contracts has identical inputs in these two programs. It must make the same choice in both. Even observing the first normal return gives it false and marker 10 both times. One program must be wrong.
 2. **Remember the distinction only for the leaves.** The first application can now select correctly. But the second application sees a result of the first. If that result promises only invocation, the selector may lack the proof it just used. The failure has moved one operator to the right.
 
 Both failures appeared in the [earlier comparison](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7763312822). A broad Boolean fallback retried a successful parse. The positive predicate instance worked for the first pair but failed on the second composition in all three host variants. The installed CoD library already handles that ordinary predicate chain. Preserving it is a compatibility test.
+
+A third error survives correct selection. In [one private CoD program](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/boolean-retry/Common.cod#L40-L62) the same receiver returned false as a predicate and as a parser. Ordinary `either` entered the second test. Parser choice stopped. Now reuse that prepared choice after a token reader misses. At 15c7a1d the parser entered the fallback after either a successful false or a successful true. The library had [mistaken the previous reader’s rejection for the outcome of this call](EffectfulLambda.md#whose-outcome-did-choice-observe).
 
 ## A rule for the second operator
 
@@ -273,7 +275,9 @@ action answer = number <|> default_number
 
 The first pair uses ordinary Boolean combinators. The second group assumes two compatible parsers yielding Boolean and a fallback parser yielding an integer. Let p successfully read false and let the mapper produce zero. Neither choice should retry. The counterexample to keep is a selector that mistakes this false for rejection. A parser can also fail after consuming input, which has no counterpart in the Boolean decision alone.
 
-This separates a library migration from a question about the type system. Replay the 31 shipment observations after changing the import and Boolean expression. The private parser client already supports [two changes of result](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/Reader.cod#L93-L109) through one imported `twice` followed by choice. Neither a separate Predicate head nor a type-level result admission test is needed in the proposed client.
+The Boolean edit changed one import and one call. The 31 shipment outputs matched, but that entry never asks for approval. In [the separate test](https://github.com/e-wrks/cod-seed/tree/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/boolean-retry#observations) a saved rule consulted team 3 even after the desk selected team 9. Both teams read the current duty. Looking up the replacement on the second call changed 16 of 64 traces while preserving every answer. This is why the comparison records who participated.
+
+The private parser client supports [two changes of result](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/Reader.cod#L93-L109) through one imported `twice` followed by choice. Neither a separate Predicate head nor a type-level result admission test is needed in the proposed client.
 
 ## Which participant knows the environment?
 

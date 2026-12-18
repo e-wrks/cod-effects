@@ -139,6 +139,19 @@ Can a ready parser return its fresh view directly through the caller's destinati
 
 In a [separate scalar experiment](https://github.com/e-wrks/cod-seed/blob/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits/Pending.inc#L32-L53), `return right()` left the wrapper alive to merge the hint under `if returning ()`. A direct [tail transfer](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#explicit-tail-transfer) retired the wrapper first. The right parser returned the same zero at the same cursor, but the following failure lost `x`. When [cleanup failed](https://github.com/e-wrks/cod-seed/tree/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits#pending-return), both paths preserved the caller's previous value. Only the ordinary call had already entered the right parser. Returning a fresh view this way remains an open test. Any transfer must leave the diagnostic work with a surviving participant.
 
+### Whose outcome did choice observe?
+
+Let p return false without touching the parser session. Let fallback print 30 and return true. The [private client](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/boolean-retry/Common.cod#L40-L62) starts with an empty success. On input `y`, invoke `parsed` and then `retried` in this variation. The reader x expects `x` and rejects without consuming.
+
+```cod
+action parsed = p <|> fallback
+action retried = x <|> parsed
+```
+
+At 15c7a1d the direct call to parsed returned false as expected. Invoking retried printed 30, returned true and left an empty failure at offset 0. [Choice](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/booter/library/pcl/Choice.cod#L220-L248) restored the cursor and hints before retry. The session still held the failure of x when p returned. The earlier [empty success control](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/shared-bind/Reader.cod#L27-L31) explicitly wrote its outcome. Replacing that step with a pure return exposed the same error before two binds. Both continuations were skipped.
+
+A [probe at the choice boundary](https://github.com/e-wrks/cod-lang/blob/02c6b1744e4fe273b2d298bc3f91be51e8758c54/design/ActionReceiverConstraints.md#what-did-this-reader-do) gave each entered child an initial empty success. The same pure reader then succeeded without consuming. The enclosing choice could still contribute x to the next diagnostic. The observation distinguishes the outcome of a child from the history that its caller must preserve.
+
 ### When is a symbol required?
 
 In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Commit.cod) the grammar exists before a run installs `@input_rule`. Its later invocation reads the current view. How much must the client be ready to supply when the reader arrives from another author?
