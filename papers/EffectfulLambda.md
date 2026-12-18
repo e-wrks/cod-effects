@@ -180,7 +180,7 @@ Infer ordinary requirements for the actual factory and knowhow operation bodies.
 
 A [private CoD trial](https://github.com/e-wrks/cod-seed/tree/4ed6c8999bf6a4f5c10a48b75309d996c349aab2/workloads/level-3/cap-admission#two-checks) tests this distinction with two local caps and one value symbol. A sample promises an empty environment. It calls a price through a field whose cap permits a factor. The sample installs two and gets 230. The customer then calls the same price through a formal under ten and gets 1150. Remove just the sample’s installation. The checker rejects its presentation under the empty cap even when the customer supplies ten and discards the sample. The [earlier nominal version](https://github.com/e-wrks/cod-seed/tree/4ed6c8999bf6a4f5c10a48b75309d996c349aab2/workloads/level-3/cap-admission#historical-comparison-and-measured-cost) gave 1150 twice when both were invoked.
 
-Widen the price ceiling to permit an audit adjustment. Even before the price reads it, each call through the declared interface requires the adjustment. Local zero and customer one leave the two answers unchanged. Adding the read changes only the bill to 1151. The trial covers niladic actions returning UInt64 in one owner. A [generic helper preserving either cap](https://github.com/e-wrks/cod-lang/blob/2c36ce5504ba3876214a4167774c8609b8d5a1d9/design/ActionReceiverConstraints.md#can-one-helper-keep-both-caps) and the exported parser interface above still need separate verification.
+Widen the price ceiling to permit an audit adjustment. Even before the price reads it, each call through the declared interface requires the adjustment. Local zero and customer one leave the two answers unchanged. Adding the read changes only the bill to 1151. The trial covers niladic actions returning UInt64 in one owner. The exported parser interface above remains open.
 
 There are two independent ways to lose the intended behavior.
 
@@ -188,6 +188,21 @@ There are two independent ways to lose the intended behavior.
 2. **At invocation**, a correctly selected receiver may still share its checkpoint with its parent. On `ab`, [a shared checkpoint](AuthoringComposableParsers.md#when-does-a-group-have-its-own-diagnostic) produced the expectation `r` at 1 for both trees. Giving the outer choice a completed right operand recovered `!` at 2. Test both grouping orders, including a reused pair after a fresh run. The application should supply neither checkpoint nor retry order outside the expression.
 
 The second problem persists under perfect type inference. Conversely, a library can fix it with an explicit combinator before it has any new type system support.
+
+#### Can the same helper return either computation?
+
+The sample and its price can each pass through [the same local procedure](https://github.com/e-wrks/cod-seed/blob/7ab1efc22be8e726275d6669b0883768ada5957e/workloads/level-3/cap-forwarding/Quote.cod#L19-L22).
+
+```cod
+proc keep(action p:[-> UInt64] with M in G)
+    -> action[-> UInt64] with M in G ∀[cap M, const owner G] {
+    return p
+}
+```
+
+The [private caller](https://github.com/e-wrks/cod-seed/tree/7ab1efc22be8e726275d6669b0883768ada5957e/workloads/level-3/cap-forwarding#what-determines-the-price) kept the original quote, replaced the sample's field with a quote at 75 and changed the original price to 119. It then passed the sample through keep. Preview gave 150 before the customer supplied a factor. At ten, billing the saved and fresh quotes gave 1190 and 750. A constant price still required the factor through the Pricing interface.
+
+One attempt combined the requirements of all calls to keep. It charged the preview for the customer's factor. Preserving the substitution at each use let [one procedure serve all four calls](https://github.com/e-wrks/cod-seed/tree/7ab1efc22be8e726275d6669b0883768ada5957e/workloads/level-3/cap-forwarding#cost-of-forwarding). The same body worked at Ordinary and Pricing without invoking either argument. The [next caller](https://github.com/e-wrks/cod-lang/blob/20e46532533efd3b6e541525424cd7c29bad7cae/design/ActionReceiverConstraints.md#when-must-two-cap-arguments-agree) asks two arguments to establish the same M within a single call. This also requires checking a forwarding call while the enclosing cap is still a parameter.
 
 ### Is choice closed under composition?
 
