@@ -210,6 +210,14 @@ A [second private caller](https://github.com/e-wrks/cod-seed/tree/c5b4b2bcf47a0f
 
 The selector [consulted the current policy](https://github.com/e-wrks/cod-seed/tree/c5b4b2bcf47a0f6ad924d95e0738753eae705f95/workloads/level-3/cap-agreement#selection-time-and-billing-time) and returned one action. It never called a price. The saved choices later gave 1190 for the original and 800 for the discount. Reversing the two inputs exchanged the answers. Sharing a cap allows the caller to demand the same interface from either participant. It leaves each method free to calculate its own price.
 
+#### What if the selector is itself an action?
+
+A [generic selector](https://github.com/e-wrks/cod-lang/blob/660ce7d05d288e28d3e7370e033d175751d85ae4/design/ActionReceiverConstraints.md#can-a-generic-helper-invoke-just-one-layer) takes an action with cap M that returns an action with cap N. Its body consists of `return offers()`. The call incurs M's requirements. The customer receives a selection with N's requirements for later invocation. Identifying the two caps would lose the distinction between a customer who can choose an offer and one who can already place the order.
+
+In an [installed comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7839368328), the customer first supplied a tier, selected an offer, changed the catalog and selected again. The seller then raised the first receiver's price to 119. Supplying two units gave 238 for the saved selection and 150 for the new one. The first selection retained its receiver across the catalog edit and read that receiver's updated price. The customer could stop after either selection without supplying units.
+
+That program built a selector with `>>=` and invoked it locally. The installed compiler stopped on the written nested formal. The proposed test also gives two distinct caps identical ceilings. A helper declaring a single cap for both layers should then reject the call even when the customer could supply everything.
+
 #### What must the customer supply?
 
 What if the helper invokes its parameter? In a [two-charge order](https://github.com/e-wrks/cod-lang/blob/f804509de80e8bfca838dd45327d621e674508ce/design/ActionReceiverConstraints.md#what-must-a-generic-caller-supply), the first invocation has a local item quantity and the second a local box count. An item followed by freight needs no customer supply. Freight followed by an item needs both. The two orders contain exactly the same receivers and installations. A check that combines the two sets too early cannot tell these cases apart. The [invocation rule](https://github.com/e-wrks/cod-lang/blob/f804509de80e8bfca838dd45327d621e674508ce/spec/Calls.md#head-prerequisites-and-implementation-environments) matches each use with its own supplies before combining the remaining obligations.
@@ -237,6 +245,8 @@ The change of environment is observable during the exit itself. Set the surround
 In the [fallback example](https://github.com/e-wrks/cod-lang/blob/1ff0aa0ede399ae1926e9c6bf06fe0a48b6d3994/design/ActionReceiverConstraints.md#which-token-reaches-the-fallback), the failing probe reports nine to a synchronous handler. The handler passes that value to a callback supplied by the live caller. The callback invokes a second saved action that reads the current token. Encode the reported token and the new reading as `100 * reported + current`.
 
 The installed comparison with explicit incoming lists gave **909** for `return nextStep(at)` and **905** for `effect return nextStep(at)`. Ordinary return ran the replacement under nine. [Explicit transfer](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#explicit-tail-transfer) prepared nine, ran cleanup, restored five and then entered the callback. When cleanup returned 42 instead, both callers received 42. Only the ordinary call entered the replacement. The saved action and the prepared number carry different information across the same exit.
+
+The [private checker](https://github.com/e-wrks/cod-seed/tree/430e2c75cbe85a6b9fc163c73eb3d5fc0de81d5e/workloads/level-3/fallback-entry#supply-at-the-callback-entry) accepted the ordinary callback with no outer five. The transferred call still required it. A first covered ordinary call did not discharge the requirements of a later transfer. In the [argument preparation control](https://github.com/e-wrks/cod-lang/blob/660ce7d05d288e28d3e7370e033d175751d85ae4/design/ActionReceiverConstraints.md#which-token-reaches-the-fallback), preparing the argument printed a marker even on the cancelled path. A caller observing just the final 42 would miss both the preparation effect and the difference in callback entry.
 
 ### Is choice closed under composition?
 
