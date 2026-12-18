@@ -298,6 +298,8 @@ export cap Ordinary;
 
 Give TextParser implementations of `Monad[TextParser]`, `Alternative[TextParser]` and `Parser[TextParser]`. Which implementation gets to say whether a new action can use trace? Under [the cap proposal](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/Calls.md#head-prerequisites-and-implementation-environments), none of them. They all work with the same ceiling. Switching the body of attempt or adding an unrelated implementation leaves admission alone. We keep the [implementation-level alternative](https://github.com/e-wrks/cod-effects/blob/3a216d650ad85b4903732c9e2be8f623d2ae66b0/papers/OsOP.md#which-participant-knows-the-environment) as the historical comparison.
 
+How far can we test the distinction without a parser? In a [private comparison](https://github.com/e-wrks/cod-seed/tree/4ed6c8999bf6a4f5c10a48b75309d996c349aab2/workloads/level-3/cap-admission#two-checks), the same constant receiver qualified for both Ordinary and Pricing. It returned 115 in either role. A call through the Pricing formal still required the published factor. A call through Ordinary ran before any factor was installed. Two caps with equal ceilings also remained distinct at a field and a formal. The [sample and bill](EffectfulLambda.md#when-is-a-symbol-required) test the cost of promising that interface. Which joint operations it supports remains a further question.
+
 Try a constant receiver f with no incoming requirements. Its invocation returns false. Bind f once in each role.
 
 ```cod
