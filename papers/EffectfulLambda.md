@@ -216,7 +216,13 @@ A [generic selector](https://github.com/e-wrks/cod-lang/blob/660ce7d05d288e28d3e
 
 In an [installed comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7839368328), the customer first supplied a tier, selected an offer, changed the catalog and selected again. The seller then raised the first receiver's price to 119. Supplying two units gave 238 for the saved selection and 150 for the new one. The first selection retained its receiver across the catalog edit and read that receiver's updated price. The customer could stop after either selection without supplying units.
 
-That program built a selector with `>>=` and invoked it locally. The installed compiler stopped on the written nested formal. The proposed test also gives two distinct caps identical ceilings. A helper declaring a single cap for both layers should then reject the call even when the customer could supply everything.
+That program built a selector with `>>=` and invoked it locally. The installed compiler stopped on the written nested formal. The [private generic helper](https://github.com/e-wrks/cod-seed/tree/7b7f1921693f42d11591927972e1b21864cfa0e2/workloads/level-3/nested-caps#results-from-the-private-compiler) ran the two calls and preserved their separate requirements. A single cap parameter repeated at both layers rejected two distinct caps even when their ceilings matched. A [remaining limit](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841208508) appears when either cap is written directly in the nested formal.
+
+#### What does a live order retain?
+
+The saved price remembers which receiver to call. A live order must remember how to select a receiver. In the [installed join comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7840609348), the first live order gave 230. After the same catalog and price edits, the saved price gave 238 and the live order gave 150. At three units they gave 357 and 225. Only the live order read the tier again.
+
+The [proposed Checkout](https://github.com/e-wrks/cod-lang/blob/87dd884b79fd6aacfc7fccca0bd8d647dc8988ed/design/ActionReceiverConstraints.md#what-does-a-live-order-promise) stores the selector and performs both calls at invocation. Its author declares an Invoice cap permitting tier and units. If the declaration also includes audit, a caller relying on that cap must supply audit even when the current implementation never reads it. Calling the composite directly and passing it through the generic order helper should agree. With the earlier explicit lists and no audit supply, the direct call gave 230 while a helper with the same list required audit.
 
 #### What must the customer supply?
 
