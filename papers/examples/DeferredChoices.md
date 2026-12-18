@@ -149,6 +149,18 @@ demo();
 * Move the outer choice to a helper that makes its own `route >>= catalog`, installs the market only inside the helper and returns the selected action. Use the result after the helper returns, without installing another market. The two orders give 1151 and 151 for home, 751 and 231 for away. The helper builds an additional selector. All retained receivers are in the caller's live g.
 * Replace the two calls of prepare with `join(source >>= localRates)` and `join(source >>= otherRates)` at the two action bindings. The installed checker stops at construction of Catalog. The working version uses the written result on prepare.
 
+## Can a complete run conceal a difference?
+
+Exchange `@market` and `@tier` in the definitions between `region Shop {}` and `proc demo()`. Keep the client and the symbol declarations unchanged. For both quantities 2 and 10, all four market and tier pairs give the same complete live traces in the two versions. The calculation depends on whether the two codes agree. The order in which it reads them becomes visible when the caller stops after one choice.
+
+| Caller | Original | Exchanged |
+| --- | --- | --- |
+| Select with only market supplied | Succeeds | Needs tier |
+| Select with only tier supplied | Needs market | Succeeds |
+| Select with both codes zero, then run live and saved under market 1, tier 0 and ten units | 751 and 1151 | 751 and 751 |
+
+The [42-case comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7831374013) also checked all subsets of the three later supplies after the helper's own installation expired. The two versions require the same symbols overall. A client that can stop early needs to know which call requires each one.
+
 ## Which forwarding step is missing?
 
 Add these helpers before demo. Stop after marker 1 and print `ignore(chooseMarket)`. It prints 7 without reading a market, tier or quantity. Change only that expression to `ignore(keep(chooseMarket))`. The checked booter stops at the application of keep with a generic instantiation limit. No provider is emitted.
