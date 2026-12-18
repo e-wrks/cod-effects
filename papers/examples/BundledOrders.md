@@ -96,7 +96,7 @@ demo(2:UInt64);
 * **Reuse one selection twice.** Replace the cart's new head with `bundle(3:UInt64, invoice, invoice)`. After editing the prices, the last call visits quantities 2, 3, 3 and then 2, 3, 5. The two calls of the same invoice give 128 and 162, totaling 290. An implementation cannot reuse the first answer merely because the selected receiver is the same.
 * **Change the depth.** The same demo body worked at 0, 1, 2, 3, 4, 8, 16, 32 and 64 layers. At 64 the first three totals were 23631, 23675 and 23631. The loop allocates one Bundle per layer before the separate cart replacement. Calling this chain nests calls with depth. These runs establish neither a stack bound nor arbitrary depth.
 
-**Limits.** Returning next directly in place of the explicit action binding stops at 32:5. Replacing the cart field with an explicitly typed local action updated inside the loop stops at 44:9. The historical program uses an explicit presentation and a same-owner field. Calling through a cap parameter at each level of the bundle still needs a separate comparison. The example establishes no general callable storage or cap inference rule.
+**Limits.** Returning next directly in place of the explicit action binding stops at 32:5. Replacing the cart field with an explicitly typed local action updated inside the loop stops at 44:9. The historical program uses an explicit presentation and a same-owner field. The example establishes no general callable storage or cap inference rule.
 
 ## Can the outer call promise an empty environment?
 
@@ -106,4 +106,17 @@ The installed explicit-list control invoked the estimate directly at depth two. 
 
 With the outer receiver and action both declaring units, the same edits distinguish which call reaches the customer. Removing the first installation gives 270 and 426. Removing the second gives 248 and 392. With both installations present the amounts stay 182 and 290. The written outer list still requires the customer supply.
 
-The [generic charge comparison](../EffectfulLambda.md#what-must-the-customer-supply) established the obligations for separate leaf invocations. A further test calls charge on Estimate under Ordinary, then reenters charge under Price while evaluating that same estimate. The direct control alone does not verify this generic call chain.
+The [same private compiler](https://github.com/e-wrks/cod-seed/tree/c1e6ed7fc4eeea19fb7e708268f7e448a9dc2a99/workloads/level-3/cap-reentry#native-result-on-216b763) ran the two proposed callers unchanged. Estimate presents Ordinary and calls its child twice through Price. The generic charge procedure invokes the outer action, the invoice and its children. At depth two it enters eleven times for one estimate. Both local installations are necessary for admission to Ordinary. A fresh Price presentation still requires the customer supply on invocation even if Estimate supplies both child calls.
+
+## What does sharing save?
+
+The original loop adds the previous plan and a product to each new Bundle. Now pass `cart.head` for **both** action inputs at each iteration. At depth seven, the assembly still constructs seven bundles before replacing the cart head. Yet every invocation of a bundle enters the previous plan twice. Each invoice reaches the product 128 times. Two invoices in Estimate reach it 256 times.
+
+| Depth seven | Original loop | Previous plan in both positions |
+| --- | ---: | ---: |
+| Bundles added in the loop | 7 | 7 |
+| Product calls per invoice | 8 | 128 |
+| Product calls per estimate | 16 | 256 |
+| Entries to charge per estimate, including Estimate itself | 31 | 511 |
+
+The [private Estimate program](https://github.com/e-wrks/cod-seed/blob/c1e6ed7fc4eeea19fb7e708268f7e448a9dc2a99/workloads/level-3/cap-reentry/Estimate.cod) with the repeated child gave 5,292 at rate 7 and 9,828 at rate 13. The 256 quantities summed to 756 on each run. The same product receiver is reached through different installations. Its identity alone cannot determine a result. The original and modified loops each add [one regional reservation per layer](https://github.com/e-wrks/cod-seed/tree/c1e6ed7fc4eeea19fb7e708268f7e448a9dc2a99/workloads/level-3/cap-reentry#reuse-and-measured-cost) in the measured configuration. The amount of work at billing depends on how often each child is invoked.
