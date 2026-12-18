@@ -10,6 +10,8 @@
 
 All three orders see the same final supplies. The last order keeps the quote's identity. The price was 115 when the client selected it. Saving that number instead would give 1151.
 
+[An order built in a loop](BundledOrders.md) increases the depth of the receiver graph while keeping the public price contract fixed. A single invocation runs the nested calculations. Here the caller can also stop between selections and keep an intermediate action.
+
 ## Running control
 
 This complete input runs with the installed 1259b0c checked booter and its [monad library](https://github.com/e-wrks/cod-seed/blob/1259b0c55853a4838c57dacbc60ad5883f509dd4/booter/library/monad/__modu__.cod#L70-L83). It uses the earlier declaration and effect lists. Save it as `__main__.cod` and run `cod-booter --run __main__.cod`.
