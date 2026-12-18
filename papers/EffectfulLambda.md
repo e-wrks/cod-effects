@@ -2,11 +2,11 @@
 
 ## Abstract
 
-When can one CoD action replace another in a program that will compose it again? We investigate a hypothesis shared with [OsOP — Capability-Oriented Programming Revisited](https://github.com/e-wrks/cod-effects/pull/29). Invocation and capability are two aspects of the same action. The invocation contract constrains what can happen when an action runs. Its capability contract constrains the operations in which it can participate and what those operations can promise about their results. We start with observations at invocation and ask which promises they justify.
+What must application preserve when an argument carries a live loan or a computation that may run later? In the call-by-value λ-calculus, β-reduction substitutes the evaluated argument for a bound variable. A single CoD call can deliver both a saved counter reading and a loan of the counter that cleanup has since changed.
 
-In a running CoD example, two calls return false with the same trace. Boolean choice needs a second call. A successful parse of false must stop. Keeping the two operands in the same fields and changing the operation changes the outcome. A second example tests the converse. A generic helper preserves the computation family, yet deciding whether a parser may retry still requires an account of consumption and rollback. A private CoD reader also returned loans into two surviving owners after its scratch session closed. Its forwarding helper recognized one body. General composition of that result and the form of the public contract remain open.
+We propose a rule for ordinary sequencing in CoD. Evaluate the producer once, receive its result in fresh lexical bindings and pass it according to the continuation's declared parameter contract. Receiving an action leaves its invocation to the consumer. With [OsOP & COP](OsOP.md), we distinguish the joint operation supplied by a `knowhow` implementation from the capability declared by a `cap`, the set of effect symbols an invocation may require. This distinction lets us ask whether a reduction preserves both the selected operation and the handler reached at use.
 
-We examine sequencing laws under explicit assumptions about preparation, allocation, invocation and further use. A finite owner budget limits substitution. For fixed-answer delimited control, explicit tail transfer accounts for a dispatch step. A reference program shows why a reusable continuation still needs a representation of where each answer goes.
+In one experiment, two increments each returned 42 whether the caller kept a loan or took a copy. The original counter ended at 42 in the first run and 41 in the second. In another, replacing a parser's sequencing protocol with ordinary nested calls allowed an incorrect retry. These examples test rewrites against observable state, effects and cleanup as well as returned answers. We also examine delimited control at a fixed answer type. A general operational correspondence remains open.
 
 ## One action, two questions
 
@@ -19,7 +19,47 @@ What does `first()` do? What entitles the second line to use `first` as an opera
 
 This is a distinction between observations of the same binding. Construction and invocation are events in time. Both events can involve both aspects. A constructor must respect ownership and preserve evidence for later operations. An invocation must realize the behavior those operations promised.
 
-The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which capabilities suffice. A useful test lets one account expose an omission in the other.
+In the [foreground and background reading](OsOP.md#foreground-operation-latent-effects), the chosen `knowhow` implementation runs the composition in the foreground. The resulting action’s `cap` bounds the effects still latent in it. Suppose we assemble `done` under one trace handler and invoke it under another, with no intervening installation. If a reader traces, it must reach the second handler. If the operator itself traces while assembling the choice, that trace belongs to the first handler. Substituting the evaluated action for a parameter must preserve both observations, even when moving a trace would leave the parser’s answer unchanged.
+
+The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which operations and effect bounds suffice. A useful test lets one account expose an omission in the other.
+
+## What does β-reduction substitute?
+
+Suppose a caller wants the old counter reading and a loan through which it can read the current one. Both come from one evaluation. Which part of the answer may change before the caller uses it?
+
+Start with the [call-by-value rule for the λ-calculus](https://www.cs.cornell.edu/courses/cs4110/2024sp/lectures/lecture14.pdf#page=1). Once the operand has evaluated to a value `v`, the step `(λa. e) v → e[a := v]` substitutes `v` for the free occurrences of `a` in `e`, avoiding capture. Two occurrences can use the same result of evaluation. The operand is evaluated even if the body ignores it.
+
+Here is the [CoD counter example](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#what-does-fresh-reception-initialize) in the proposed declaration spelling. Start n at 17.
+
+```cod
+view Observation[owner N] {
+    val saved:UInt64,
+    const ref live:const UInt64 in N,
+}
+
+proc observe(n:UInt64 in N) -> Observation[N] ∀[const owner N] {
+    defer { (n <- 42:UInt64):void }
+    return { n -> saved, n -> live }
+}
+```
+
+For this example extend the reference calculus with a store. Let ℓ designate the live counter and let `d` describe the delivered bindings `{saved = 17, live = ℓ}`, with readonly access through live. Write `e` for `pair(a.saved, load(a.live))`. The pair records two observations. The following is a prediction in mathematical notation.
+
+```text
+term                              counter at ℓ
+    (λa. e) (observe ℓ)               17
+→*  (λa. e) d                         42
+→βᵥ pair(d.saved, load(d.live))       42
+→*  pair(17, 42)                      42
+```
+
+The first `→*` includes preparation of the saved bits and selection of the target, followed by cleanup and successful delivery. Only then does the β-step apply. Taking both readings at delivery would lose 17. Freezing the target's contents during preparation would lose 42. Substituting the expression `observe ℓ` twice could repeat its effects. Conversely, `(λa. 0) (observe ℓ)` still leaves 42 in the counter. Rewriting that application directly to zero would erase the write. If cleanup cancels delivery, neither application reaches the β-step.
+
+The [first installed controls](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841897617) ran the two components separately. The record with a direct loan of a UInt64 passed declaration and provider checks but stopped in hosted execution. A [second control](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7842277702) puts that counter in a regional Cell and lends the Cell. One invocation now delivers both the saved 17 and a loan through which the caller reads 42. After another write the same two fields give 17 and 51.
+
+What if the body ignores its argument? Keep `view a := observe(n)`, print zero and then inspect the Cell. The installed program gave 0 and 42. Delete only the reception and it gave 0 and 17. Conversely, make cleanup increment the counter. Two uses of the original result observe one increment to 18. Evaluating the producer again for the second use advanced the same counter to 19. The [two increments](#what-did-the-two-increments-change) below test a different mistake. Substituting a copy for a selected target preserved both return values while changing the final store.
+
+For an already constructed Ordinary composition, let x and k denote the selected actions. Model its invocation as `(λa. k(a)) (x())`. The argument can itself be a [selected action](#where-can-the-caller-stop). Evaluating x once can deliver that selection to k, which may discard it or invoke it under a later supply. The [proposal for bind](#what-must-the-next-continuation-accept) makes the intervening reception and argument check explicit. Other protocols can have additional work, as the [parser's commitment rule](#the-family-survives-does-commitment) demonstrates.
 
 ## What does a monad author supply?
 
@@ -34,7 +74,7 @@ const proc (>>=)[A, B, X1, X2, F1, F2].(())() -> B
 
 The exception parameters denote checked ceilings and the `from` parameters denote sets of canonical symbols. Quotation and reporting both use `@print`, so the union requires it once. Running the shipment can still print several times. `QuoteUnavailable` prevents entry into booking and reporting. The receiver selections are prepared during construction, while the caller installs today's tariff and reporting destination when running the workflow. A fresh composition creates an instance of a library-defined type. Ordinary compilation checks its concrete member and call contract. A shared entry can operate on the typed fields. [Freight declarations](../applications/monad/surface/freight.cod) · [Audit declarations](../applications/monad/surface/audit.cod)
 
-Our [library proposal](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
+Our [library proposal](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
 
 ### Which bind has the monad laws?
 
@@ -80,7 +120,7 @@ The [working rule for named instance methods](https://github.com/e-wrks/cod-lang
 
 ### What must survive another composition?
 
-The [candidate contract](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/Calls.md#proposed-capability-contracts-for-actions) gives each action binding a declared or inferred capability. M identifies a computation family. G is still the actual owner. The examples earlier in this paper use the installed action signature. Here the candidate spelling is `with M`.
+[OsOP and COP](OsOP.md#a-joint-venture-with-a-return-customer) ask complementary questions here. Who supplies the joint operation on q and r? Which effects can the next invocation require? In the [candidate contract](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Calls.md#asserting-and-forwarding-a-cap), M is a declared cap and G the receiver owner. The cap identifies the computation family and bounds the symbols that invoking its actions may require. A cap alone supplies no operation. The previous examples use installed signatures.
 
 ```cod
 action pair = q <|> r
@@ -88,11 +128,11 @@ action checked:[-> bool] in G = q <|> r
 action typed:[-> bool] with M in G = q <|> r
 ```
 
-Take M from a parameter with `Parser[M]` in scope. Try p with each of the three results. The second declaration checks the invocation contract and preserves the inferred family. The third checks M as well. The earlier [`on Choice[Q,R]` experiment](https://github.com/e-wrks/cod-lang/blob/161eac0d8d34ccb057af1a6a30311db651bc0dca/design/ActionReceiverConstraints.md) exposed the two receiver types. A generic operation should still establish what its caller can do next when the producer hides both.
+Declare `cap M` and require `Parser[M]` in the enclosing generic clause. The assertion `with M` checks that established cap. It never introduces a new parameter. Try p with each of the three results. The second declaration checks the invocation contract and preserves the inferred family. The third checks M as well. The earlier [`on Choice[Q,R]` experiment](https://github.com/e-wrks/cod-lang/blob/161eac0d8d34ccb057af1a6a30311db651bc0dca/design/ActionReceiverConstraints.md) exposed the two receiver types. A generic operation should still establish what its caller can do next when the producer hides both.
 
 ### Which owners belong to an invocation?
 
-A grammar can exist before its inputs and outlive its scratch sessions. Give an ordinary procedure, a direct receiver call and a stored action the same job. Each reads source in S, builds scratch state in P and publishes a tree in N. Only the action's receiver is fixed in G. Here is the [proposed action signature](https://github.com/e-wrks/cod-lang/blob/153992d34e121506a3c9257fb26959fb15ce1bb7/design/ActionReceiverConstraints.md#one-grammar-fresh-owners-on-each-call).
+A grammar can exist before its inputs and outlive its scratch sessions. Give an ordinary procedure, a direct receiver call and a stored action the same job. Each reads source in S, builds scratch state in P and publishes a tree in N. The receiver is fixed in G. Parsing names the cap already declared for this reader. The [proposed action signature](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/design/ActionReceiverConstraints.md#one-grammar-fresh-owners-on-each-call) binds the owners of each session separately.
 
 ```cod
 action parse:[
@@ -133,15 +173,76 @@ Apply the same test to the proposed reader. Its fixed receiver owner G stays in 
 
 The proposed ordinary `(<|>)` takes two ready computations. The [unary reader](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/invocation/Mini.cod) still needs a context. Its rejection by choice is expected. A [seven-line adapter](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/invocation/Bridge.cod) obtains the context inside a niladic leaf. The adapted choice succeeds with an integer. Its application publishes the view separately. Even with zero ordinary inputs and an integer result, [two different checked exception types](https://github.com/e-wrks/cod-seed/blob/67d54f2/workloads/level-3/action-invocation-and-dispatch/limits/TwoErrors.cod) stopped construction at 16:23. Each self-pair worked.
 
+The [later private compiler](https://github.com/e-wrks/cod-seed/tree/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits#one-site-two-possible-departures) retained the union of checked departures through a second choice. Both mixed orders constructed before any parser ran. In either grouping, [one call](https://github.com/e-wrks/cod-seed/blob/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits/Mixed.cod#L81-L85) reached the Syntax handler when the first parser threw and the Build handler when the second threw after an empty rejection. Omitting either handler failed at that call. The [operation](https://github.com/e-wrks/cod-seed/blob/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/action-syntax-and-pcl/pcl/Alternative.cod) still collected each successful value in a local cell.
+
 Can a ready parser return its fresh view directly through the caller's destination? Consider a left miss expecting `x` at offset 0 on input `z`. Let the right succeed with zero. Follow the choice by a test for `y`. If the right consumed nothing, [the earlier expectation](https://github.com/e-wrks/cod-seed/blob/67d54f2/booter/library/pcl/Choice.cod#L220-L260) should join `y` at 0. If it consumed `z`, only `y` should remain at 1. The payload alone cannot decide which diagnostic to produce.
 
-[Ordinary return](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#lexical-record-results) leaves the wrapper alive for the merge while the result is pending. A direct [tail transfer](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#explicit-tail-transfer) to the right child retires it before that outcome exists. Compare a synchronous rejection boundary with the [earlier delivery cell](https://github.com/e-wrks/cod-seed/blob/75424c6/workloads/level-3/action-syntax-and-pcl/pcl/Alternative.cod) as a control. Check cancellation during cleanup and a miss on both sides. Neither path should publish an abandoned result.
+In a [separate scalar experiment](https://github.com/e-wrks/cod-seed/blob/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits/Pending.inc#L32-L53), `return right()` left the wrapper alive to merge the hint under `if returning ()`. A direct [tail transfer](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#explicit-tail-transfer) retired the wrapper first. The right parser returned the same zero at the same cursor, but the following failure lost `x`. When [cleanup failed](https://github.com/e-wrks/cod-seed/tree/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits#pending-return), both paths preserved the caller's previous value. Only the ordinary call had already entered the right parser. Returning a fresh view this way remains an open test. Any transfer must leave the diagnostic work with a surviving participant.
+
+### Whose outcome did choice observe?
+
+Let p return false without touching the parser session. Let fallback print 30 and return true. The [private client](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/boolean-retry/Common.cod#L40-L62) starts with an empty success. On input `y`, invoke `parsed` and then `retried` in this variation. The reader x expects `x` and rejects without consuming.
+
+```cod
+action parsed = p <|> fallback
+action retried = x <|> parsed
+```
+
+At 15c7a1d the direct call to parsed returned false as expected. Invoking retried printed 30, returned true and left an empty failure at offset 0. [Choice](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/booter/library/pcl/Choice.cod#L220-L248) restored the cursor and hints before retry. The session still held the failure of x when p returned. The earlier [empty success control](https://github.com/e-wrks/cod-seed/blob/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/shared-bind/Reader.cod#L27-L31) explicitly wrote its outcome. Replacing that step with a pure return exposed the same error before two binds. Both continuations were skipped.
+
+The [private library at 579ebbd](https://github.com/e-wrks/cod-seed/tree/579ebbdb93eb4bb13dccd51eb993d763e2814bfa/workloads/level-3/boolean-retry/after-miss#why-the-boundary-matters) gave each entered child an initial empty success, leaving the checkpoint and hints to the enclosing choice. With the same compiler the second call now returned false at 0 without printing 30. The enclosing choice could still contribute x to the next diagnostic.
+
+The next difference was visible only in the expected tokens. In the [two-bind client](https://github.com/e-wrks/cod-seed/blob/579ebbdb93eb4bb13dccd51eb993d763e2814bfa/workloads/level-3/shared-bind/Reader.cod#L37-L47), read `ar`, then try an optional x at 2 before the final conversion to Boolean. Require y afterwards. The conversion consumes nothing. In [two runs](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7829056660) at 579ebbd, removing its explicit success write preserved every visit, the cursor and the committed failure. The caller lost x from the expected set.
+
+Why should a conversion that consumes no input need an outcome of its own? [Sequencing](https://github.com/e-wrks/cod-seed/blob/579ebbdb93eb4bb13dccd51eb993d763e2814bfa/booter/library/pcl/Choice.cod#L75-L121) saves live hints before invoking the next reader. It can carry them through an empty success. When the conversion inherited the preceding reader’s consumption, sequencing discarded x. Preserving the earlier consumption and recognizing an empty step are both necessary.
+
+The caller can observe the order of these steps. In a [private comparison with one compiler executable](https://github.com/e-wrks/cod-seed/tree/7944c95e36458366d87329c3fd28a293fd51332b/workloads/level-3/boolean-retry/advance#two-points-of-entry), a reader expecting x missed on `r`. Starting an independent bind with empty success let both continuations run after the pure reader returned false. On `ar`, the conversion still lost x. Giving the continuation its own empty success too early erased the preceding consumption and admitted a fallback on `ar`. The successful correction saved the earlier consumption and hints before starting the continuation. The diagnostic kept both x and y at 2 and the failure remained committed.
+
+Now read a, try optional x and optional w, pass through two pure steps and require y. In [independent runs](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7829501329), input `a` left all three tokens expected at 1. On `ax`, only w and y remained at 2. On `aw`, only y remained at 2. The same pure steps preserved exactly the hints still live at their entry. A [checked exception](https://github.com/e-wrks/cod-seed/tree/7944c95e36458366d87329c3fd28a293fd51332b/workloads/level-3/boolean-retry/advance#exception-observations) raises a separate question. Both libraries reached the same handler and withheld the result, yet left different outcomes in the surviving parser session.
 
 ### When is a symbol required?
 
-In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Commit.cod) the grammar exists before a run installs `@input_rule`. Its later invocation reads the current view. Under the [proposed rule](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/Calls.md#head-prerequisites-and-implementation-environments) the author can omit the symbol list on the selected knowhow implementation and let the compiler infer it, or state `with (@input_rule)` there and check the promise. The head leaves the environment to the implementation. A symbol list never supplies the binding itself.
+In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Commit.cod) the grammar exists before a run installs `@input_rule`. Its later invocation reads the current view. How much must the client be ready to supply when the reader arrives from another author?
 
-Compare the two versions by adding an unsupplied `@trace` call to an invocation helper. The inferred environment should acquire the requirement. The written one should fail to cover it. Installing `@trace` inside the helper around that call should restore agreement. Move the same use to the construction procedure and check that a later installation around invocation cannot cover the earlier use. Preserve [family-wide checking](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#incoming-bindings-and-checked-departures) on each side. Ordinary procedures already infer transitive needs. CoD has no standalone procedure value.
+```cod
+export cap Parsing {
+    using @input_rule,
+    here @reject() -> ⊥,
+}
+export cap Tracing { proc @trace(offset:UInt64) }
+export cap TextParser extends Parsing, Tracing {}
+
+proc run(action p:[-> bool] with TextParser in G) -> bool
+    ∀[const owner G] {
+    return p()
+}
+```
+
+Here `@input_rule` already exists as a free symbol. With only this public promise, run must account for all three symbols. Even a constant false receiver may reach run through that interface. No current operation need use trace. A later reader can need it without a change to the bind or choice implementations. This is the cost of an [environment ceiling on the cap](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Calls.md#cap-declarations-and-parameters).
+
+Remove Tracing from the parent list. The constant and a reader needing only `@input_rule` still qualify. A reader reaching `@trace` through a helper fails admission. Install the trace handler locally around that use and admission succeeds. Move the use into a factory instead. A later installation around invocation cannot cover the earlier call. Conversely, creating or storing the reader alone does not incur its future invocation requirements.
+
+Infer ordinary requirements for the actual factory and knowhow operation bodies. Preserve [family-wide checking](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#incoming-bindings-and-checked-departures) after definite local discharge, including methods that will not run on this input. The [earlier design](https://github.com/e-wrks/cod-effects/blob/3a216d650ad85b4903732c9e2be8f623d2ae66b0/papers/EffectfulLambda.md#when-is-a-symbol-required) put a list on an implementation. Several implementations can serve a single cap. None should change the admission rule for the others.
+
+#### Which installation reaches an inherited action?
+
+Take the [two families with identical capabilities](OsOP.md#same-effects-different-joint-operations). TextParser inherits Parsing’s implementation of choice. Replay includes the same rejection symbol through `using Parsing::@reject`. Either family can reach a handler installed for that symbol. Only TextParser can rely on that inheritance to build a choice. Check the operation at the child cap, including the result’s obligation to account for tracing.
+
+Here is a smaller [proposed test](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/design/ActionReceiverConstraints.md#what-does-a-sub-cap-inherit) for substituting an action into a consumer. Assume `saved` reads the state declared by BaseCap. Service inherits it and Monitor includes it. Audit declares an independent symbol of the same name.
+
+```cod
+effect Service::@state <- 17:Int64
+effect Audit::@state <- 42:Int64
+return saved()
+```
+
+Predict 17. Substitute `Monitor::@state` for the first installation and the answer should stay 17. Delete it and the caller still owes BaseCap’s state. A rewrite that resolves by the spelling `@state` could accept that last program and give 42. A rewrite that runs the action at capture could read a previous installation. In the λ comparison, substitute the evaluated selection and keep the dynamic read at invocation. These are predictions for member symbols.
+
+#### What did the local trials establish?
+
+A [private CoD trial](https://github.com/e-wrks/cod-seed/tree/4ed6c8999bf6a4f5c10a48b75309d996c349aab2/workloads/level-3/cap-admission#two-checks) tests this distinction with two local caps and one value symbol. A sample promises an empty environment. It calls a price through a field whose cap permits a factor. The sample installs two and gets 230. The customer then calls the same price through a formal under ten and gets 1150. Remove just the sample’s installation. The checker rejects its presentation under the empty cap even when the customer supplies ten and discards the sample. The [earlier nominal version](https://github.com/e-wrks/cod-seed/tree/4ed6c8999bf6a4f5c10a48b75309d996c349aab2/workloads/level-3/cap-admission#historical-comparison-and-measured-cost) gave 1150 twice when both were invoked.
+
+Widen the price ceiling to permit an audit adjustment. Even before the price reads it, each call through the declared interface requires the adjustment. Local zero and customer one leave the two answers unchanged. Adding the read changes only the bill to 1151. The trial covers niladic actions returning UInt64 in one owner. The exported parser interface above remains open.
 
 There are two independent ways to lose the intended behavior.
 
@@ -149,6 +250,73 @@ There are two independent ways to lose the intended behavior.
 2. **At invocation**, a correctly selected receiver may still share its checkpoint with its parent. On `ab`, [a shared checkpoint](AuthoringComposableParsers.md#when-does-a-group-have-its-own-diagnostic) produced the expectation `r` at 1 for both trees. Giving the outer choice a completed right operand recovered `!` at 2. Test both grouping orders, including a reused pair after a fresh run. The application should supply neither checkpoint nor retry order outside the expression.
 
 The second problem persists under perfect type inference. Conversely, a library can fix it with an explicit combinator before it has any new type system support.
+
+#### Can the same helper return either computation?
+
+The sample and its price can each pass through [the same local procedure](https://github.com/e-wrks/cod-seed/blob/7ab1efc22be8e726275d6669b0883768ada5957e/workloads/level-3/cap-forwarding/Quote.cod#L19-L22).
+
+```cod
+proc keep(action p:[-> UInt64] with M in G)
+    -> action[-> UInt64] with M in G ∀[cap M, const owner G] {
+    return p
+}
+```
+
+The [private caller](https://github.com/e-wrks/cod-seed/tree/7ab1efc22be8e726275d6669b0883768ada5957e/workloads/level-3/cap-forwarding#what-determines-the-price) kept the original quote, replaced the sample's field with a quote at 75 and changed the original price to 119. It then passed the sample through keep. Preview gave 150 before the customer supplied a factor. At ten, billing the saved and fresh quotes gave 1190 and 750. A constant price still required the factor through the Pricing interface.
+
+One attempt combined the requirements of all calls to keep. It charged the preview for the customer's factor. Preserving the substitution at each use let [one procedure serve all four calls](https://github.com/e-wrks/cod-seed/tree/7ab1efc22be8e726275d6669b0883768ada5957e/workloads/level-3/cap-forwarding#cost-of-forwarding). The same body worked at Ordinary and Pricing without invoking either argument.
+
+#### Which arguments have to agree?
+
+A [second private caller](https://github.com/e-wrks/cod-seed/tree/c5b4b2bcf47a0f6ad924d95e0738753eae705f95/workloads/level-3/cap-agreement#what-the-two-procedures-check) forwarded two offers to a selector whose two parameters shared M. Both actions had to establish the same cap. Two distinct caps with equal ceilings failed that test even when the caller had already decided which offer to use. In the generic wrapper, declaring the inputs under independent caps made the inner call invalid. Passing the first input twice worked under that very declaration, including when the unused second argument had a different cap.
+
+The selector [consulted the current policy](https://github.com/e-wrks/cod-seed/tree/c5b4b2bcf47a0f6ad924d95e0738753eae705f95/workloads/level-3/cap-agreement#selection-time-and-billing-time) and returned one action. It never called a price. The saved choices later gave 1190 for the original and 800 for the discount. Reversing the two inputs exchanged the answers. Sharing a cap allows the caller to demand the same interface from either participant. It leaves each method free to calculate its own price.
+
+#### What if the selector is itself an action?
+
+A [generic selector](https://github.com/e-wrks/cod-lang/blob/660ce7d05d288e28d3e7370e033d175751d85ae4/design/ActionReceiverConstraints.md#can-a-generic-helper-invoke-just-one-layer) takes an action with cap M that returns an action with cap N. Its body consists of `return offers()`. The call incurs M's requirements. The customer receives a selection with N's requirements for later invocation. Identifying the two caps would lose the distinction between a customer who can choose an offer and one who can already place the order.
+
+In an [installed comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7839368328), the customer first supplied a tier, selected an offer, changed the catalog and selected again. The seller then raised the first receiver's price to 119. Supplying two units gave 238 for the saved selection and 150 for the new one. The first selection retained its receiver across the catalog edit and read that receiver's updated price. The customer could stop after either selection without supplying units.
+
+That program built a selector with `>>=` and invoked it locally. The installed compiler stopped on the written nested formal. The [private generic helper](https://github.com/e-wrks/cod-seed/tree/7b7f1921693f42d11591927972e1b21864cfa0e2/workloads/level-3/nested-caps#results-from-the-private-compiler) ran the two calls and preserved their separate requirements. A single cap parameter repeated at both layers rejected two distinct caps even when their ceilings matched. A [remaining limit](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841208508) appears when either cap is written directly in the nested formal.
+
+#### What does a live order retain?
+
+The saved price remembers which receiver to call. A live order must remember how to select a receiver. In the [installed join comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7840609348), the first live order gave 230. After the same catalog and price edits, the saved price gave 238 and the live order gave 150. At three units they gave 357 and 225. Only the live order read the tier again.
+
+The [private Checkout comparison](https://github.com/e-wrks/cod-seed/tree/46d2c6f941d965f9771a3e8006844e338129f360/workloads/level-3/joined-cap#native-results) stored the selector and performed both calls on each invocation. Reversing the seller's policy alone changed the first live charge to 150, just as it did with join. A receiver that copied the seller's original test still charged 230. It had agreed on every answer before the change.
+
+The [explicit Invoice cap](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7842231158) permits tier and units. Adding audit to the declaration made both direct and generic calls require audit even when neither method read it. With a real audit read, alternating the calls under three, seven and the restored three gave 233, 237 and 233. With the earlier explicit lists and no audit supply, the direct call had given 230 while a helper with the same list required audit.
+
+#### What must the customer supply?
+
+What if the helper invokes its parameter? In a [two-charge order](https://github.com/e-wrks/cod-lang/blob/f804509de80e8bfca838dd45327d621e674508ce/design/ActionReceiverConstraints.md#what-must-a-generic-caller-supply), the first invocation has a local item quantity and the second a local box count. An item followed by freight needs no customer supply. Freight followed by an item needs both. The two orders contain exactly the same receivers and installations. A check that combines the two sets too early cannot tell these cases apart. The [invocation rule](https://github.com/e-wrks/cod-lang/blob/f804509de80e8bfca838dd45327d621e674508ce/spec/Calls.md#head-prerequisites-and-implementation-environments) matches each use with its own supplies before combining the remaining obligations.
+
+A [private booter](https://github.com/e-wrks/cod-seed/tree/216b763f7d1e09f498b4ed12d70fa360f3c123e9/workloads/level-3/cap-invocation#customer-matrix) ran one generic order and one generic charge. The item and freight pair gave 47. Reversing them under five units and four boxes gave 79. Two items needed only units and gave 49. Two freight charges needed only boxes and gave 77.
+
+Let the receiver methods return their rates without reading quantities. Keep the declared ceilings. The first two orders now return the same number, 18. Their supply requirements still differ. Across the four orders and four customer environments, the same nine cases pass with either pair of receiver bodies. Change charge itself to return 17 without invoking its argument. All four orders now give 34 with no customer supplies. The difference between invoking a constant computation and merely carrying it survives the generic call.
+
+The [generic client](https://github.com/e-wrks/cod-seed/tree/216b763f7d1e09f498b4ed12d70fa360f3c123e9/workloads/level-3/cap-invocation#costs-and-bounds) used 5,571 bytes of object code. Separate concrete helpers used 8,659. Both requested 16 regional bytes for two receivers. The comparison covers local niladic actions returning UInt64.
+
+[Reentering charge from a composite](examples/BundledOrders.md#can-the-outer-call-promise-an-empty-environment) worked with that same compiler. The composite can promise an empty environment when it supplies every use of its children. [Sharing a child](examples/BundledOrders.md#what-does-sharing-save) reduces the number of receivers needed to represent a computation. Each invocation can still observe different quantities.
+
+#### Does covering the same requirements make two compositions interchangeable?
+
+In this example a [synchronous rejection](https://github.com/e-wrks/cod-seed/tree/7d6f2ab971e9192cc1b3c57954ea9ac09451af6f/workloads/level-3/cap-handler#native-comparison) returns from the activation that installed its handler. In the private trial, the same generic helper ran a saved probe under successive installations. A miss returned 41 from the wrapper. A successful zero reached its addition and gave one. Changing the wrapper's tag made the next miss return 43. Invoking the original probe directly reached the restored outer destination and returned 99. The wrapper read its tag into a local on each entry.
+
+Now let the probe also read a token. [Two wrappers](https://github.com/e-wrks/cod-lang/blob/1ff0aa0ede399ae1926e9c6bf06fe0a48b6d3994/design/ActionReceiverConstraints.md#does-handler-order-matter) divide the work. Feed supplies the token and adds ten on normal return. Guard supplies the rejection destination and adds one on normal return. Each wrapper leaves one requirement for its caller. Either nesting covers both requirements.
+
+Both the [concrete comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7837938026) and [one generic implementation of each helper](https://github.com/e-wrks/cod-seed/tree/a2499c01953e3f646fa9a67876f66f202e4d7102/workloads/level-3/handler-order#what-ran-on-the-private-booter) gave eleven in either order on zero. When the probe rejected, an inner guard returned 41 to feed, which added ten. An outer guard returned 41 to its own caller, bypassing both additions. Even setting the increment in feed to zero left an observable difference. The two cleanups ran in opposite orders. A cap ceiling can establish that an invocation has the required supplies. Exchanging the two wrappers would require a separate argument about control flow and cleanup.
+
+The change of environment is observable during the exit itself. Set the surrounding token to five and let feed install nine. Both rejection bodies read nine. Guard's cleanup read nine inside feed and five outside it. In the latter case feed had already restored the previous binding. The extra reads required an ambient token from the client only when guard was outside feed.
+
+#### When does the fallback run?
+
+In the [fallback example](https://github.com/e-wrks/cod-lang/blob/1ff0aa0ede399ae1926e9c6bf06fe0a48b6d3994/design/ActionReceiverConstraints.md#which-token-reaches-the-fallback), the failing probe reports nine to a synchronous handler. The handler passes that value to a callback supplied by the live caller. The callback invokes a second saved action that reads the current token. Encode the reported token and the new reading as `100 * reported + current`.
+
+The installed comparison with explicit incoming lists gave **909** for `return nextStep(at)` and **905** for `effect return nextStep(at)`. Ordinary return ran the replacement under nine. [Explicit transfer](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/ResultsAndCleanup.md#explicit-tail-transfer) prepared nine, ran cleanup, restored five and then entered the callback. When cleanup returned 42 instead, both callers received 42. Only the ordinary call entered the replacement. The saved action and the prepared number carry different information across the same exit.
+
+The [private checker](https://github.com/e-wrks/cod-seed/tree/430e2c75cbe85a6b9fc163c73eb3d5fc0de81d5e/workloads/level-3/fallback-entry#supply-at-the-callback-entry) accepted the ordinary callback with no outer five. The transferred call still required it. A first covered ordinary call did not discharge the requirements of a later transfer. In the [argument preparation control](https://github.com/e-wrks/cod-lang/blob/660ce7d05d288e28d3e7370e033d175751d85ae4/design/ActionReceiverConstraints.md#which-token-reaches-the-fallback), preparing the argument printed a marker even on the cancelled path. A caller observing just the final 42 would miss both the preparation effect and the difference in callback entry.
 
 ### Is choice closed under composition?
 
@@ -175,6 +343,15 @@ The count of four factories is an observation for these two receiver types. Even
 
 ### Which guarantee survives a public result?
 
+Compare `with TextParser` and `with Parser[TextParser]` on the same factory result. The applied promise requires a unique implementation of the canonical head in this interpretation. It publishes the evidence, including Monad and Alternative prerequisites, subject to ordinary visibility. A concrete cap-only result can leave those proofs to the client. In either case check the receiver, modes, access, owner, lifetime and departures independently.
+
+```cod
+action changed = twice(x, to_number, to_bit)
+action done = changed <|> fallback
+```
+
+The [same helper](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#the-single-parameter-test) uses only `Monad[M]`. Fix M to TextParser at the call. Let x succeed with false, to_number map it to `0:UInt64` and to_bit map zero to false. The client with Parser evidence can still choose after both binds. Each continuation must run once and fallback must stay idle. Now assume the client has no independent choice evidence. Weaken the producer’s public promise to the cap alone. The second line must fail there. An implementation that inspects the producer's private body to recover the missing proof would make the experiment inconclusive.
+
 The [earlier receiver comparisons](https://github.com/e-wrks/cod-lang/blob/fd6e1bf/design/CapabilitySelection.md#earlier-receiver-comparisons) tested three interpretations of `Parser[T] → Parser[T] → Parser[T]`. Here T is the semantic result of a successful parse. The receiver types L and R may differ. In the candidate `knowhow` designs, `Parses[L,T]` denotes evidence for an operation on L. It cannot itself be a field holding a parser.
 
 Test a consumer compiled against the public signature of `select_rule`. Its provider can choose either of two parsers at run time. Both meet the same invocation contract. Retain the chosen action, map it from T to U, and combine it with an independently supplied parser of U. The client's grammar should be the same in all three trials.
@@ -195,7 +372,7 @@ In a second consumer, compose two results under the public `Alternative` require
 
 ### Can requirements distinguish overloads?
 
-The [selection experiment](https://github.com/e-wrks/cod-lang/issues/73) separates the general question from callable syntax. The [seal driver](examples/CapabilitySelection.sh) gives two methods the same positional inputs and varies only what their authors require. E denotes a seal-specific equality head and C an independent ordering head on the same pair of types. The client's order import is renamed. Each method returns a distinct marker, so even a constant body reveals the chosen implementation. The method requesting both capabilities is written EC.
+The [selection experiment](https://github.com/e-wrks/cod-lang/issues/73) separates the general question from callable syntax. The [seal driver](examples/CapabilitySelection.sh) gives two methods the same positional inputs and varies only what their authors require. E denotes a seal-specific equality head and C an independent ordering head on the same pair of types. The client's order import is renamed. Each method returns a distinct marker, so even a constant body reveals the chosen implementation. The method requesting both knowhow applications is written EC.
 
 | Offered methods | Visible E only, proposed | Visible E and C, proposed |
 | --- | --- | --- |
@@ -203,13 +380,13 @@ The [selection experiment](https://github.com/e-wrks/cod-lang/issues/73) separat
 | E, C | E | Ambiguous |
 | E, C, EC | E | EC |
 
-If evidence only admits a method, E and EC tie when both apply. Giving precedence to a strict superset of the declared requirements picks EC. The last four controls add D, ordering with the arguments reversed. For E versus CD with all three proofs available, counting requirements picks CD. Inclusion leaves the two methods incomparable. Reversing a comparison is an independent capability here. Neither ordering head establishes the seal-specific E.
+If evidence only admits a method, E and EC tie when both apply. Giving precedence to a strict superset of the declared requirements picks EC. The last four controls add D, ordering with the arguments reversed. For E versus CD with all three proofs available, counting requirements picks CD. Inclusion leaves the two methods incomparable. Reversing a comparison is an independent requirement here. Neither ordering head establishes the seal-specific E.
 
 Run `bash papers/examples/CapabilitySelection.sh ../cod-seed` with the [61a41fc](https://github.com/e-wrks/cod-seed/tree/61a41fc) checked booter. Of 22 inputs, the equality-only method ran in both interpretations and each direction of ordering ran independently. One order-only call reported missing evidence. Both compiler commands reported a profile limit on the other 17 inputs, including both source orders. The script's optional second argument selects a compiler. A third argument `candidate` checks the proposed results instead. The [subsequent private compiler](https://github.com/e-wrks/cod-lang/issues/73#issuecomment-7763290400) matched those 22 predictions, including four ambiguities and two missing prerequisites. The tested subset could use one selected operation at a time. The full conditional implementations needed by the public action operator remained outside it.
 
-The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/df505962399373de93bf4517f1cb62901f4ef2ea/design/CapabilitySelection.md#selection-with-a-single-computation-family) distinguishes two methods with identical input patterns. Given that Parser requires Monad, adding Parser to a signature already requiring Monad makes it more specific. Adding Monad to one already requiring Parser changes nothing. A fallback can prove eligibility without giving the method a stronger signature. The [private experiment](https://github.com/e-wrks/cod-seed/blob/e7ba8814/workloads/level-3/action-contracts/README.md#environment-and-ranking) supplied the expanded sets externally. A [later native comparison](https://github.com/e-wrks/cod-seed/tree/54bf281/workloads/level-3/generic-action-architecture#selection-audit) derived the transitive requirements for unary heads and selected the stronger method in both orders. The general case remains open.
+The [prerequisite trial](https://github.com/e-wrks/cod-lang/blob/f15c630a67bdf4490348cb49e947bd506e176cff/design/CapabilitySelection.md#selection-with-a-single-computation-family) distinguishes two methods with identical input patterns. Given that Parser requires Monad, adding Parser to a signature already requiring Monad makes it more specific. Adding Monad to one already requiring Parser changes nothing. A fallback can prove eligibility without giving the method a stronger signature. The [private experiment](https://github.com/e-wrks/cod-seed/blob/e7ba8814/workloads/level-3/action-contracts/README.md#environment-and-ranking) supplied the expanded sets externally. A [later native comparison](https://github.com/e-wrks/cod-seed/tree/54bf281/workloads/level-3/generic-action-architecture#selection-audit) derived the transitive requirements for unary heads and selected the stronger method in both orders. The general case remains open.
 
-For the [new comparison](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/libraries/Monad.md#choice-and-sequencing-in-the-trial), write `either(p, q)` when the caller wants Boolean retry. In the parser case require `Alternative[M]` for `p <|> q` and retain the same capability after a normal result changes type. Count edits to the old clients. The preceding Boolean operator calls are controls for the released behavior. An unrelated conformance on the receiver must leave each selection alone.
+For the [new comparison](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/libraries/Monad.md#choice-and-sequencing-in-the-trial), write `either(p, q)` when the caller wants Boolean retry. In the parser case require `Alternative[M]` for `p <|> q` and retain M and the caller’s choice evidence after a normal result changes type. Count edits to the old clients. The preceding Boolean operator calls are controls for the released behavior. An unrelated conformance on the receiver must leave each selection alone.
 
 ### Which demands may change?
 
@@ -252,11 +429,11 @@ The grouping is `size >>= (take \ limit)`. The residual action has one input. Bi
 
 Run `../cod-seed/build/checked/bin/cod-booter --run papers/examples/BoundPayload.cod` from this repository. Both installed stages at [1259b0c](https://github.com/e-wrks/cod-seed/commit/1259b0c) checked the source and printed 3, 3, 2. On `2xx` the reader consumed the two payload bytes. On `3xx` it reported a consumed failure at byte 3. A fresh input `1xx` then stopped at byte 2. Naming the residual before the bind gave the same results. In a separate call, `take \ limit \ 2:UInt64` started directly at byte zero and stopped at two. Binding the action `size` itself into the integer slot failed. Removing the input installation also failed, even though construction needs no such binding.
 
-Explicit leading argument binding therefore suffices for this dependency in the installed profile. The test does not establish a generic capability for the residual. In the [next grammar](https://github.com/e-wrks/cod-lang/blob/91efb1e/design/ActionReceiverConstraints.md#one-grammar-across-the-library-boundary), require a separately compiled parser bind, ordinary rejection on a malformed length and no entry into the payload reader on that path. Compare the whole production, including any adapters. Keep automatic currying and general applicative application separate.
+Explicit leading argument binding therefore suffices for this dependency in the installed profile. The test does not establish generic operation evidence for the residual. In the [next grammar](https://github.com/e-wrks/cod-lang/blob/91efb1e/design/ActionReceiverConstraints.md#one-grammar-across-the-library-boundary), require a separately compiled parser bind, ordinary rejection on a malformed length and no entry into the payload reader on that path. Compare the whole production, including any adapters. Keep automatic currying and general applicative application separate.
 
 ### The family survives. Does commitment?
 
-The [Megaparsec control](examples/CommittedBind.hs) uses exactly the generic helper in the [OsOP model](https://github.com/e-wrks/cod-effects/blob/ad900fb/papers/OsOP.md#can-a-general-helper-keep-a-more-specific-promise). The helper sees only `Monad`. The caller uses choice on its result.
+The [Megaparsec control](examples/CommittedBind.hs) uses exactly the generic helper in the [OsOP & COP model](https://github.com/e-wrks/cod-effects/blob/ad900fb/papers/OsOP.md#can-a-general-helper-keep-a-more-specific-promise). The helper sees only `Monad`. The caller uses choice on its result.
 
 ```haskell
 twice :: Monad m => m a -> (a -> m b) -> (b -> m c) -> m c
@@ -273,7 +450,73 @@ The left operand is `twice (letter 10 'a') (\_ -> letter 20 'r') pure`. The fall
 
 The last two rows have the same final cursor. Only the last permits retry, and the fallback must start at zero. A comparison of the cursor alone would miss both obligations. A type that still supports choice after `twice` makes both expressions available. The library must also implement the difference between them.
 
-For CoD, compare [explicit sequencing](https://github.com/e-wrks/cod-seed/blob/66b1941/booter/library/pcl/Choice.cod#L69-L107) with the shared receiver body on the same input. Include a live hint, a later empty failure after a label and the expectations after cleanup. Test a parser followed by an ordinary transformation and a parser-valued continuation requiring `join` separately. If a library boundary can recover the observations, the ordinary body may still suffice. The [fixed CoD parser bind](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloads/level-3/action-capabilities/native/Sequence.cod) used `continue_with`. The [entry-offset replay](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7768375950) distinguishes the correct committed trace from the extra (30,1). The single native helper through a generic `Monad[M]` requirement remains open.
+In a [private CoD trial](https://github.com/e-wrks/cod-seed/tree/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind#what-the-compiler-executes), a single imported `twice` used only `Monad[M]`. Its [caller](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/Reader.cod#L93-L108) placed a choice on each side of the helper. On input `r` two readers missed. The fallback consumed r at 0. Change the second reader to succeed empty with false. Now the first continuation consumed r at 0 and delivered zero. The second returned false at 1 and the fallback stayed idle. In both runs the cursor finished at 1.
+
+The [parser bind](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/Bind.inc#L7-L24) calls a [library procedure](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/Boundary.inc#L17-L21) that guards each step against rejection and preserves consumption across the continuation. On `ab`, [ordinary nesting](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/verify.py#L74-L75) lost commitment even with synchronous rejection. The outer choice restored its entry and the fallback consumed a at 0. The correct trace stops after the miss on r at 1. Passing a failed reader's placeholder scalar to the next step changed [68 of 96 traces](https://github.com/e-wrks/cod-seed/tree/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind#where-rejection-stops). These are distinct failures. Preventing the unwanted call leaves the library responsible for carrying earlier progress across a later miss.
+
+The [attempted cases](https://github.com/e-wrks/cod-seed/tree/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind#scope-of-the-96-observations) used 43 lines of test support with both choices prepared. A 20-line wrapper invoked the outer choice explicitly. Both recovered the correct entry position. The experiment used the earlier nominal markers, scalar intermediates and local delivery cells. [A borrowed record](https://github.com/e-wrks/cod-seed/tree/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind#evidence-lifetime-and-limits) still blocked the generic bind. Test a parser-valued continuation requiring `join` separately.
+
+### Where can the caller stop?
+
+There is another way to increase depth. Keep the public invocation type fixed and let a receiver call two smaller computations. In [a loop-built order](examples/BundledOrders.md), every iteration stores the previous selection in a new bundle. Assembly through 64 layers ran no price calculation. A single call then entered the nested computations. At depth two, successive quantities of five, nine and five gave 102, 146 and 102. The same plan observed an edit to both product rates and gave 162. This example uses concrete incoming lists on the installed checked booter.
+
+In the [two-market example](examples/DeferredChoices.md), a selector returns a ready pricing policy. Calling just the selector fixes the market. Tier and quantity can be supplied later, even after the market installation has expired. One client composes the saved policy with a fee. The other uses `join` to repeat the selection on demand. Under identical supplies the two clients computed 1151 and 751. Preserving an action through a return has an observable consequence even before we consider how to represent its cap.
+
+Could a generic bind pass a selected action through a continuation without running it? In [a private CoD trial](https://github.com/e-wrks/cod-seed/blob/d23483376451b60abf0fc1d8a7ef1f222ab74376/workloads/level-3/action-intermediate/Forward.cod#L18-L37), the same action occupied both intermediate and final result positions. Discarding it required no price factor. In [another run](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7831584188), the continuation invoked its argument under factor 2, got 230 and returned the selection. Its caller invoked it again under factor 10 and got 1150. Both calls used the same receiver. Removing the later supply failed checking even though the continuation had supplied the first call.
+
+An earlier [private build](https://github.com/e-wrks/cod-seed/tree/d23483376451b60abf0fc1d8a7ef1f222ab74376/workloads/level-3/action-intermediate#what-each-compiler-establishes) lost that obligation through `join` and returned zero on a missing supply. The corrected checker preserved the requirement when passing the action and checked its supply at invocation. These trials use nominal declarations and inferred requirements. The [empty cap comparison](#when-is-a-symbol-required) checks a local receiver calling a field. Admission of a continuation passed to the generic bind remains open.
+
+The [two-stage comparison](examples/DeferredChoices.md#what-did-the-private-compiler-preserve) exposed a checking error. The earlier inferred compiler lost a returned plan’s incoming requirements and accepted calls with missing supplies. Both private corrections passed eight generic returns of the same selector. The [three-stage caller](examples/ThreeStops.md) asks a different question. Can one catalog let the client commit to the market now, the quote later and the quantity only at the final call?
+
+The [private three-stage trial](examples/ThreeStops.md#does-one-catalog-suffice) lets the caller stop at either selection. Each return preserves a receiver and the requirements of the next invocation. Saving the quote after one join exposes an error that a fully supplied order conceals. An early build returned zero when the caller omitted quantity at the last call. The correction rejects that call and still accepts the caller that saves the quote without invoking it. This establishes the distinction for inferred requirements on local niladic actions sharing one owner.
+
+### What must the next continuation accept?
+
+A reader delivers a saved offset and a loan of one tree. Its cleanup switches the reader to another tree. The next action needs the offset as it was at return and the selected tree as it is now. In a [private ordinary bind](https://github.com/e-wrks/cod-seed/tree/d62c26390523230d66e8c246ed2386b2e9f079d3/workloads/level-3/view-bind#native-paths), the producer initialized three lexical words. The continuation borrowed the record synchronously. Save a first result, run the bind, change the first tree and inspect the saved result, then run the bind again. The three scores were [75, 119, 75](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7830339878). The middle score combines 100 for the first tree, ten times the saved offset 1 and the current field 9.
+
+The trial required a [change of formal mode](https://github.com/e-wrks/cod-seed/blob/d62c26390523230d66e8c246ed2386b2e9f079d3/workloads/level-3/view-bind/cases.py#L134-L138) in three places. That declaration then rejected the ordinary scalar client. A single caller needs both modes in `(read >>= score) >>= scale`. The first continuation borrows a fresh Hit. The second takes the score by value.
+
+The [design decision](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841770330) puts the obligation on one implementation of `Monad[M]`. A provider supporting only scalar arguments cannot meet it. Asking for extra evidence at the first step would move the distinction into each generic caller. The [proposed method](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/libraries/Monad.md#proposed-capabilities-for-composition) instead separates the result that arrives from the argument the continuation requires.
+
+```cod
+export knowhow Monad[cap M] {
+    export proc (>>=)(
+        action x:[-> A] with M throwing X in G,
+        ∃[arg P, A -> P] action k:[P -> B] with M throwing Y in G)
+        -> action[-> B] with M throwing X | Y in G
+        ∀[view A, view B, X, Y, owner G]
+}
+```
+
+At construction, k supplies P through its actual signature. P describes one complete formal, including mode, access, owner dependencies and any callable contract. The [passability check](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Calls.md#passability-at-an-action-parameter) asks whether every delivery admitted by A can supply P under ordinary argument rules. The caller cannot choose P separately. Storing k preserves that particular formal. A second continuation has its own witness.
+
+At invocation, the Ordinary receiver can express the handoff in two lines.
+
+```cod
+view a:A := self.first()
+return self.next(a)
+```
+
+The [view kind](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Storage.md#results-admitted-by-the-view-kind) admits results that can be received without losing their declared modes. CoD's `:=` introduces [fresh lexical bindings](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/ResultsAndCleanup.md#reception-under-a-view-binder) from one invocation. In the [β-reduction example](#what-does-β-reduction-substitute), the mathematical notation `e[a := d]` describes how the body uses that delivery. Two occurrences of `a` can refer to the same bindings without copying a lexical record. At `self.next(a)`, the formal P determines whether the continuation reads bits, borrows a target or lexical record, or receives a callable selection. The proof `A -> P` licenses that application. It neither evaluates a term nor extends the lifetime of a borrowed slot.
+
+For the counter, a loan of the surviving target can escape. A loan of the snapshot slot must fail. The [local safety argument](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#which-loan-survives-the-bind) assumes ordinary checking tracks each dependency through every exit.
+
+#### What did the two increments change?
+
+Start a counter at 41. A producer lends it with writable access. One continuation increments a local value. Another increments the target it receives. Both can take the same source, yet their formals differ. In an [installed ordinary control](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841897617) we called them in that order and inspected the counter after each call.
+
+| Reception | First answer | Counter | Second answer | Counter |
+| --- | ---: | ---: | ---: | ---: |
+| Retain the loan | 42 | 41 | 42 | 42 |
+| Take a local copy instead | 42 | 41 | 42 | 41 |
+
+The copy changed the second target without changing either answer. With a readonly producer the value call still worked and the writable call failed checking. In the [two-continuation proposal](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#can-two-continuations-take-different-arguments), the independent checks are `A -> P` and `A -> Q`. Choosing the value branch at every observed execution cannot justify the other branch.
+
+In [the mixed chain](https://github.com/e-wrks/cod-lang/blob/f9c15b3a2fafc3b86823b075056a208f5e943e4b/design/ActionReceiverConstraints.md#can-one-monad-handle-a-view-and-a-value-in-the-same-chain), `twice(read, score, scale)` checks `Hit[G]` against `view const Hit[G]`, then `UInt64` against the value formal. An [ordinary comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7842277702) produced 1150 then 750 with explicit calls. Its producer received the selected tree as an additional argument. Each tree carried a distinct number. The answers alone could therefore come from a snapshot.
+
+In a [private trial](https://github.com/e-wrks/cod-seed/tree/5810ea34495626eadd4460033afa156d87d520c3/workloads/level-3/bind-passability), one Ordinary implementation stored the selected actions and evaluated `self.next(self.first())` at each step. Construction entered no child. The chain gave 1150 then 750. Failure in producer cleanup preserved 41 and skipped both continuations. To test identity, set the observed fields of both trees to five. After moving the backing, changing only the comparison target changed the scaled score of the same saved Hit from 150 to 1150. A substitution that preserved only the observed field value would miss this distinction.
+
+The [review](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7843806832) covers a private encoding of the argument relation. The exact ∃ declaration, named generic reception and writable loan handoff remain open. A [second test](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7843812872) holds the producer and final result types fixed. The same UInt8 delivery can supply a UInt8 or a UInt64 parameter. That UInt64 continuation also processes a batch larger than a byte. Changing its formal to match the first producer would lose the second use.
 
 For [the next experiment](https://github.com/e-wrks/cod-effects/issues/27), keep the existing client and the explicit-call comparator. Measure changes to complete grammar productions separately from library support. Record prepared receiver counts, retained storage, per-run allocations and compile cost as the chain grows. A new implementation must preserve the receiver selected before a rebind, authority and cleanup on construction failure, and dynamic restoration across rejection, reentry and a real exception. Hold the producer interface fixed and vary which receiver it returns. Compare an explicit reference result, a callable-only result and a receiver-constrained action. These are proposed tests.
 
@@ -317,7 +560,8 @@ We use **reduction** for a directed step and **normalization** for reaching a sp
 
 | Expression or judgment | What changes |
 | --- | --- |
-| `(λx.e) v → e[x := v]` | Term β substitutes a value into a term. |
+| `(λx.e) v → e[x := v]` | Call-by-value β substitutes the evaluated argument into the body, avoiding capture. |
+| `A -> P` in `∃[arg P, A -> P]` | A static judgment checks whether the continuation can accept each permitted delivery. There is no reduction step here. |
 | `(ΛA.e)[T] → e[A := T]` | Type application to a polymorphic term in System F still produces a term. |
 | Given `f : ∀A.τ`, infer `f[T] : τ[A := T]` | ∀-elimination instantiates the type without needing the body of f. |
 | `(λA:Type. Pair[A,A]) T → Pair[T,T]` | Type-operator β in System Fω computes a type. |
@@ -470,6 +714,8 @@ An implementation test should alternate fallback methods under a fixed stack lim
 
 ## What would establish the thesis?
 
+For Ordinary, compare a call of an already constructed composite with [one explicit reception and one application](#what-must-the-next-continuation-accept) using the same selected operands. Hold the initial store, live owners and supplies fixed. Compare the number and order of entries, effects and cleanup, the result or departure, and the state a client can subsequently observe. Then try the next operation under the same public contract. A lost loan or an extra invocation refutes the proposed correspondence even if the printed answers agree. Moving construction into this comparison also requires accounting for reservation and failure.
+
 The [bundled client](../applications/monad/shipment.cod) exercises imported sequencing, mapping and selection of a further action with `join`. The [explicit-call comparator](../applications/monad/__main__.cod) supplies independent observations of effect order and allocation refusal. These runs establish behavior for the selected instances. To test separate compilation, hold the compiled library fixed, add a new compatible action and check both a successful call and rejection of a missing required binding. [Evidence and compiler work](../applications/monad/protocol.md#implementing-the-library)
 
 For the further control claim, translate a typed, fixed-answer `shift/reset` term to action receivers and read the generated control states back as terms. The nested-capture case must give 20, and a resumption that returns a function must still give 4 and 9 to its two later callers. A translation that matches the filing trace but fails either case loses a distinction the source language can express. The machine above explains these results for its stated fragment. CoD’s dynamic bindings, finite owner budgets and exclusive cleanup each add observations that a broader correspondence must preserve.
@@ -492,9 +738,11 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-Invocation and capability constrain each other in the programs we examined. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The CoD examples establish the first distinction. The Megaparsec control supplies concrete observations for the second. A shared sequencing method worked on the shipment and the bounded reader. These results leave the general CoD action model open.
+The question behind *Effectful Lambda* is what the evaluated argument of a λ-application must preserve. In the cases studied here, a caller can distinguish a saved value, a live target and a computation waiting for its next invocation. The proposed CoD account gives each a precise reception rule and checks each use against its own formal. The counter experiments show why those distinctions matter. They leave open a general proof that well-typed applications preserve them through every exit and later composition.
 
-[OsOP](https://github.com/e-wrks/cod-effects/pull/29) asks what a result must retain so that its caller can compose it again. The experiment here asks what an implementation must do when that caller eventually invokes it. Both questions bear on the same proposed contract. An independently compiled consumer should be able to use the next operator and obtain the required trace without inspecting its producer's representation.
+We can check an invocation’s effects against a capability and still need the selected operation to explain its behavior. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The Megaparsec control and the private CoD reader both distinguish a committed failure from a retry at the original cursor. One generic client used two library implementations of sequencing. The parser implementation preserved consumption through an empty final success. This establishes the distinction for scalar intermediates with nominal markers. The proposed cap kind and general action model remain open.
+
+[OsOP & COP](OsOP.md) asks who supplies a joint operation and which effect symbols invoking its result may require. The experiment here asks what an implementation must do when that caller eventually invokes it. Both questions bear on the same proposed contract. An independently compiled consumer should be able to use the next operator and obtain the required trace without inspecting its producer's representation.
 
 The monad laws depend on what a program can observe. Two invocations can agree on their results, effects and cleanup while construction of one additional receiver exhausts its owner. A semantics that permits equational rewriting must account for that difference. Delimited control additionally requires each invocation of a captured continuation to return to its own caller under the correct delimiter. In the fixed-answer model the executor can retire its current activation once the next state records the pending work and its destination. Explicit tail transfer accounts for this dispatch step. Capturing a context across an independently authored procedure, or resuming one with exclusive cleanup, still needs a separate construction. The private reader delivered a fresh mixed-owner view. The choice experiment still used a single-word payload. A choice that forwards the view itself must preserve both the surviving loans and the diagnostic work owed after a child returns.
 

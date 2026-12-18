@@ -1,6 +1,6 @@
 # Composing actions with the bundled `monad` library
 
-How can independent modules agree on a callable interface while choosing different ways to handle the same result? [Effectful Lambda](../../papers/EffectfulLambda.md#one-action-two-questions) and [OsOP](https://github.com/e-wrks/cod-effects/pull/29) use this client to test a proposed account of an action. The program exercises the installed library. Its successful calls leave open what a public result needs to guarantee for the next composition.
+How can independent modules agree on a callable interface while choosing different ways to handle the same result? [Effectful Lambda](../../papers/EffectfulLambda.md#one-action-two-questions) and [OsOP & COP](../../papers/OsOP.md) use this client to test a proposed account of an action. The program exercises the installed library. Its successful calls leave open what a public result needs to guarantee for the next composition.
 
 ## What the library supplies
 
