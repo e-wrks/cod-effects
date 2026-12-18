@@ -105,16 +105,18 @@ By *default* we mean the proposed library convention for an ordinary action. A [
 
 Ordinary sequencing has real content. Prepare the operands once in written order. Construction produces another ready action. The second `>>=` on the same line already exercises that promise. On invocation run the first action, pass its normal result to the next and skip that next call on departure. The [bundled implementation](https://github.com/e-wrks/cod-seed/blob/b27eb80/booter/library/monad/__modu__.cod) stores two selected receivers and distinguishes a bits intermediate from a borrowed one. The [released contract](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/libraries/Monad.md#operation-families) also accounts for ownership, checked departures and incoming symbols. Moving this operation into a knowhow is a proposal.
 
-There is a further distinction. The [ordinary reference case](https://github.com/e-wrks/cod-seed/blob/d62c26390523230d66e8c246ed2386b2e9f079d3/booter/library/monad/__modu__.cod#L13-L39) lends an existing target. A [reader returning a fresh record](EffectfulLambda.md#what-must-the-next-continuation-accept) needs new lexical slots on every invocation. One participant fills them, another borrows them, and the slots live within that invocation of the joint venture. Does the same Monad promise cover a chain that needs both a fresh record and a scalar?
+There is a further distinction. The [ordinary reference case](https://github.com/e-wrks/cod-seed/blob/d62c26390523230d66e8c246ed2386b2e9f079d3/booter/library/monad/__modu__.cod#L13-L39) lends an existing target. A [reader returning a fresh record](EffectfulLambda.md#what-must-the-next-continuation-accept) needs new lexical slots on every invocation. One participant fills them, another borrows them, and the slots live within that invocation of the joint venture. Under the [proposed Monad contract](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/libraries/Monad.md#proposed-capabilities-for-composition), the very same implementation must also let the next participant take the score by value. A provider limited to scalars would leave the first handoff without a partner.
 
 In [two successive choices](examples/DeferredChoices.md), the first participant selects a pricing policy that is itself a composition. The caller can stop there and enlist the selected policy in a new joint venture. A later change of market then affects only the client that asks for the selection again.
 
-Which thing is the monad? In the usual [mathematical reading of Haskell bind](https://www.haskell.org/onlinereport/haskell2010/haskellch6.html#x13-1330006.3.6), the family M supplies a computation at each result type. A ready action plays the role of M A. A unary effectful action plays the role of the continuation from A to M B. The latter consumes its input **when invoked**. The notation below omits modes, effects and owners.
+Which thing is the monad? In the usual [mathematical reading of Haskell bind](https://www.haskell.org/onlinereport/haskell2010/haskellch6.html#x13-1330006.3.6), the family M supplies a computation at each result type. A ready action plays the role of M A. A unary effectful action plays the role of the continuation from A to M B. The latter receives its argument **when invoked**. The comparison below omits effects and owners. P stands for the actual formal of the CoD continuation.
 
 ```text
 ordinary   M A       × (A → M B)       → M B
-CoD        [→ A]     × [A → B]         → [→ B]
+CoD        [→ A]     × [P → B]         → [→ B]     provided A can supply P
 ```
+
+Who chooses P? The continuation brings its own terms. In `∃[arg P, A -> P]`, the caller supplies the continuation and the compiler checks the proposed handoff. Two participants can each produce 42 from the same loan of 41. [Only one changes the original counter](EffectfulLambda.md#what-did-the-two-increments-change). The joint venture has to preserve which participant signed up and how it accepts the argument.
 
 There is a useful trap here. If the CoD continuation actually **returns another action** as B, the outer computation delivers that action. Running it takes another step. The same client writes `join(select)` in `filing_for_quote`. A revision that flattens this automatically changes a real program.
 

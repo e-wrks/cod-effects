@@ -34,7 +34,7 @@ const proc (>>=)[A, B, X1, X2, F1, F2].(())() -> B
 
 The exception parameters denote checked ceilings and the `from` parameters denote sets of canonical symbols. Quotation and reporting both use `@print`, so the union requires it once. Running the shipment can still print several times. `QuoteUnavailable` prevents entry into booking and reporting. The receiver selections are prepared during construction, while the caller installs today's tariff and reporting destination when running the workflow. A fresh composition creates an instance of a library-defined type. Ordinary compilation checks its concrete member and call contract. A shared entry can operate on the typed fields. [Freight declarations](../applications/monad/surface/freight.cod) · [Audit declarations](../applications/monad/surface/audit.cod)
 
-Our [library proposal](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
+Our [library proposal](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/libraries/Monad.md#proposed-capabilities-for-composition) asks whether a `Monad` knowhow can publish `(>>=)` as a required free operation, with `monad` supplying the ordinary implementation. A method body explains the first pair's execution. The public result of that operation has to justify the next `>>=` even for a generic caller that cannot see this body. A parser continuation gives us a way to test whether ordinary sequencing preserves enough information.
 
 ### Which bind has the monad laws?
 
@@ -286,7 +286,7 @@ action changed = twice(x, to_number, to_bit)
 action done = changed <|> fallback
 ```
 
-The [same helper](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/design/ActionReceiverConstraints.md#the-single-parameter-test) uses only `Monad[M]`. Fix M to TextParser at the call. Let x succeed with false, to_number map it to `0:UInt64` and to_bit map zero to false. The client with Parser evidence can still choose after both binds. Each continuation must run once and fallback must stay idle. Now assume the client has no independent choice evidence. Weaken the producer’s public promise to the cap alone. The second line must fail there. An implementation that inspects the producer's private body to recover the missing proof would make the experiment inconclusive.
+The [same helper](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#the-single-parameter-test) uses only `Monad[M]`. Fix M to TextParser at the call. Let x succeed with false, to_number map it to `0:UInt64` and to_bit map zero to false. The client with Parser evidence can still choose after both binds. Each continuation must run once and fallback must stay idle. Now assume the client has no independent choice evidence. Weaken the producer’s public promise to the cap alone. The second line must fail there. An implementation that inspects the producer's private body to recover the missing proof would make the experiment inconclusive.
 
 The [earlier receiver comparisons](https://github.com/e-wrks/cod-lang/blob/fd6e1bf/design/CapabilitySelection.md#earlier-receiver-comparisons) tested three interpretations of `Parser[T] → Parser[T] → Parser[T]`. Here T is the semantic result of a successful parse. The receiver types L and R may differ. In the candidate `knowhow` designs, `Parses[L,T]` denotes evidence for an operation on L. It cannot itself be a field holding a parser.
 
@@ -410,7 +410,45 @@ The [private three-stage trial](examples/ThreeStops.md#does-one-catalog-suffice)
 
 A reader delivers a saved offset and a loan of one tree. Its cleanup switches the reader to another tree. The next action needs the offset as it was at return and the selected tree as it is now. In a [private ordinary bind](https://github.com/e-wrks/cod-seed/tree/d62c26390523230d66e8c246ed2386b2e9f079d3/workloads/level-3/view-bind#native-paths), the producer initialized three lexical words. The continuation borrowed the record synchronously. Save a first result, run the bind, change the first tree and inspect the saved result, then run the bind again. The three scores were [75, 119, 75](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7830339878). The middle score combines 100 for the first tree, ten times the saved offset 1 and the current field 9.
 
-The trial required a [change of formal mode](https://github.com/e-wrks/cod-seed/blob/d62c26390523230d66e8c246ed2386b2e9f079d3/workloads/level-3/view-bind/cases.py#L134-L138) in three places. The same requirement then rejected the ordinary scalar client. Now [multiply the score by ten](https://github.com/e-wrks/cod-lang/blob/c5b18fc9ee8b253adb80d128bccd8e53b905c2c1/design/ActionReceiverConstraints.md#can-one-monad-handle-a-view-and-a-value-in-the-same-chain) with another bind. The first continuation borrows a fresh record. The second receives a value. Must every implementation of Monad support both, or must a caller supply additional evidence for the first step? The two experiments used different declarations and leave that question open.
+The trial required a [change of formal mode](https://github.com/e-wrks/cod-seed/blob/d62c26390523230d66e8c246ed2386b2e9f079d3/workloads/level-3/view-bind/cases.py#L134-L138) in three places. That declaration then rejected the ordinary scalar client. A single caller needs both modes in `(read >>= score) >>= scale`. The first continuation borrows a fresh Hit. The second takes the score by value.
+
+The [design decision](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841770330) puts the obligation on one implementation of `Monad[M]`. A provider supporting only scalar arguments cannot meet it. Asking for extra evidence at the first step would move the distinction into each generic caller. The [proposed method](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/libraries/Monad.md#proposed-capabilities-for-composition) instead separates the result that arrives from the argument the continuation requires.
+
+```cod
+export knowhow Monad[cap M] {
+    export proc (>>=)(
+        action x:[-> A] with M throwing X in G,
+        ∃[arg P, A -> P] action k:[P -> B] with M throwing Y in G)
+        -> action[-> B] with M throwing X | Y in G
+        ∀[view A, view B, X, Y, owner G]
+}
+```
+
+At construction, k supplies P through its actual signature. P describes one complete formal, including mode, access, owner dependencies and any callable contract. The [passability check](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Calls.md#passability-at-an-action-parameter) asks whether every delivery admitted by A can supply P under ordinary argument rules. The caller cannot choose P separately. Storing k preserves that particular formal. A second continuation has its own witness.
+
+At invocation, the Ordinary receiver can express the handoff in two lines.
+
+```cod
+view a:A := self.first()
+return self.next(a)
+```
+
+The [view kind](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Storage.md#results-admitted-by-the-view-kind) admits results that can be received without losing their declared modes. Here `:=` introduces [fresh lexical bindings](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/ResultsAndCleanup.md#reception-under-a-view-binder) from one invocation. Prepare independent bits before cleanup. For a loan retain the selected target and its access. For a returned action retain its complete selection without invoking it. Nested components keep their logical paths. A failed cleanup publishes no intermediate.
+
+For example, [one record](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#what-does-fresh-reception-initialize) takes a snapshot and a loan of the same counter. If cleanup changes 17 to 42, the first field should give 17 and the second 42. A loan of the surviving counter can escape. A loan of the snapshot slot must fail. This local argument assumes ordinary checking tracks each dependency through every exit. The installed control ran the two components separately. Hosting the combined record stopped at the lexical result.
+
+#### What did the two increments change?
+
+Start a counter at 41. A producer lends it with writable access. One continuation increments a local value. Another increments the target it receives. Both can take the same source, yet their formals differ. In an [installed ordinary control](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841897617) we called them in that order and inspected the counter after each call.
+
+| Reception | First answer | Counter | Second answer | Counter |
+| --- | ---: | ---: | ---: | ---: |
+| Retain the loan | 42 | 41 | 42 | 42 |
+| Take a local copy instead | 42 | 41 | 42 | 41 |
+
+The copy changed the second target without changing either answer. With a readonly producer the value call still worked and the writable call failed checking. In the [two-continuation proposal](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#can-two-continuations-take-different-arguments), the independent checks are `A -> P` and `A -> Q`. Choosing the value branch at every observed execution cannot justify the other branch.
+
+The [mixed chain](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#the-single-parameter-test) still needs an end-to-end test. In `twice(read, score, scale)`, check `Hit[G]` against `view const Hit[G]`, then `UInt64` against the value formal. Expect 1150 then 750 with the same provider, no child entries on construction and no continuation entry on failed reader cleanup. The ordinary counter observations and the earlier fixed-mode experiment establish only their respective parts.
 
 For [the next experiment](https://github.com/e-wrks/cod-effects/issues/27), keep the existing client and the explicit-call comparator. Measure changes to complete grammar productions separately from library support. Record prepared receiver counts, retained storage, per-run allocations and compile cost as the chain grows. A new implementation must preserve the receiver selected before a rebind, authority and cleanup on construction failure, and dynamic restoration across rejection, reentry and a real exception. Hold the producer interface fixed and vary which receiver it returns. Compare an explicit reference result, a callable-only result and a receiver-constrained action. These are proposed tests.
 
