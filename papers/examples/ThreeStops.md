@@ -178,4 +178,22 @@ The following experimental edit gives the catalog one more level of action resul
      action fixedMarket = join(chooseQuote) >>= fee;
 ```
 
-**First limit.** The installed checker stops at 45:8 on the nested return contract of the Catalog method, even without a client. The declaration of the two fields alone passes. The method also passes when its result and both fields lose the inner invocation layer. No execution of the edited program is claimed. The decisive comparison is whether one catalog produces both replacement schedules, including the early stop points, without the caller naming either concrete rates object.
+**Installed limit.** The checked booter at 1259b0c stops at 45:8 on the nested return contract of the Catalog method, even without a client. The two fields alone pass. The method also passes when its result and both fields lose the inner invocation layer.
+
+## Does one catalog suffice?
+
+A [second installed client](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7832708649) retains a reference to the selected Rates. It observes both catalog writes correctly. Reverse the market test in ReadMarket and all three plans follow the new policy. Instead exchange the two returns inside Catalog. Only the live plan changes. The early client still chooses a field itself.
+
+In the [private inferred trial](https://github.com/e-wrks/cod-seed/tree/afbe6ad4ff318c9295458344d14409ea434fb12b/workloads/level-3/three-stops#what-each-call-fixes), all clients use the catalog method. The edit above keeps the market decision in one place. The replay updates declaration introducers and infers incoming requirements. It executes both written joins. With markers on the methods as well as the readers, each stop shows exactly which receivers have run.
+
+| Last step | Trace so far | Next input |
+| --- | --- | --- |
+| Prepare the live order | 1 | Market |
+| Select a market | 1 9 11 2 | Tier |
+| Select a quote | 1 9 11 2 10 12 3 | Quantity |
+
+The catalog write before selection gives 551, 551, 751. Moving it after selection gives 551, 751, 1191. All 16 combinations of initial and final codes agreed. Calling the quote directly after a price update gives 1190. Adding the fee gives 1191. An intermediate cleanup failure leaves the caller’s previous quote callable at 750 and its pending scalar at 41.
+
+**Why keep the intermediate calls?** A preliminary build passed the complete order yet printed zero when a caller saved the result of one join and invoked it without quantity. The [correction](https://github.com/e-wrks/cod-seed/tree/afbe6ad4ff318c9295458344d14409ea434fb12b/workloads/level-3/three-stops#what-changed-privately) preserves the remaining requirement at that return. The caller can still stop before supplying quantity.
+
+Compared with the duplicated program, the [three complete orders](https://github.com/e-wrks/cod-seed/tree/afbe6ad4ff318c9295458344d14409ea434fb12b/workloads/level-3/three-stops#costs-and-limits) save nine lines, two regional requests and 48 requested bytes. Client object code grows by 2,384 bytes. The result covers one receiver owner, local niladic selections and a scalar final result. General cap substitution and [rebinding a local action](https://github.com/e-wrks/cod-lang/blob/8ea7fa3a14c40abe1bd418339ad26a508cf06283/design/ActionReceiverConstraints.md#what-does-rebinding-a-local-action-require) remain separate questions.
