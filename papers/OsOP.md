@@ -146,6 +146,8 @@ A third error survives correct selection. In [one private CoD program](https://g
 
 [Correcting choice](https://github.com/e-wrks/cod-seed/tree/579ebbdb93eb4bb13dccd51eb993d763e2814bfa/workloads/level-3/boolean-retry/after-miss#why-the-boundary-matters) required no change to the participating objects. The enclosing operation gave each child its own starting outcome. After that correction, [two executions of a bind](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7829056660) agreed even on the visits and still differed on the next diagnostic. The caller can observe what the whole operation remembers about earlier participants.
 
+In the [working bind](https://github.com/e-wrks/cod-seed/tree/7944c95e36458366d87329c3fd28a293fd51332b/workloads/level-3/boolean-retry/advance#two-points-of-entry), the operation first recorded whether the preceding reader had consumed input. It then gave the next participant a fresh outcome. Reversing those steps allowed a retry when a later failure should have committed. A pure conversion could have no knowledge of that commitment. The [joint venture](EffectfulLambda.md#whose-outcome-did-choice-observe) had to preserve it.
+
 ## A rule for the second operator
 
 Write `x : C[T]` to say that a binding presents capability C at normal result T. This is paper notation. In particular it does not put a knowhow application in a CoD storage slot. Assume the operands also satisfy the operation's actual owner, access, invocation and lifetime requirements.
