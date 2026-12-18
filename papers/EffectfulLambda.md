@@ -1,12 +1,46 @@
-# Effectful Lambda — What Can One Action Library Share?
+<a id="effectful-lambda--what-can-one-action-library-share"></a>
+
+# Effectful Lambda — The Ultimate Union of Values and Invaluables
 
 ## Abstract
 
-What must application preserve when an argument carries a live loan or a computation that may run later? In the call-by-value λ-calculus, β-reduction substitutes the evaluated argument for a bound variable. A single CoD call can deliver both a saved counter reading and a loan of the counter that cleanup has since changed.
+What must λ-application preserve when a program needs both a counter reading and the ability to change the counter? The reading is a value. We call the mutable slot an *Invaluable* because a description of its contents cannot take its place in an interaction. A network inbox and a robot controller's serial port illustrate the same distinction. Reusing a saved message cannot consume the next one. Copying command bytes cannot deliver them to a robot.
 
-We propose a rule for ordinary sequencing in CoD. Evaluate the producer once, receive its result in fresh lexical bindings and pass it according to the continuation's declared parameter contract. Receiving an action leaves its invocation to the consumer. With [OsOP & COP](OsOP.md), we distinguish the joint operation supplied by a `knowhow` implementation from the capability declared by a `cap`, the set of effect symbols an invocation may require. A proposed test gives the caller and the callee different comparisons named `cmp`. A reduction must preserve the identity of the selected operation as well as the handler reached at use.
+In call-by-value β-reduction, the body receives the evaluated argument. We ask what that argument must retain. For ordinary sequencing in CoD we propose evaluating the producer once, receiving its result in fresh lexical bindings and passing it according to the continuation's declared parameter contract. A single result can preserve a saved reading alongside a loan of the live slot. A result can also carry an action whose invocation the consumer controls. The selected operation and the handler reached at use both matter.
 
-In one experiment, two increments each returned 42 whether the caller kept a loan or took a copy. The original counter ended at 42 in the first run and 41 in the second. In another, replacing a parser's sequencing protocol with ordinary nested calls allowed an incorrect retry. These examples test rewrites against observable state, effects and cleanup as well as returned answers. We also examine delimited control at a fixed answer type. A general operational correspondence remains open.
+In a CoD experiment, two increments returned 42 in both runs. The original counter ended at 42 when the caller retained a loan and 41 when it took a copy. In a parser experiment, replacing the sequencing protocol with ordinary nested calls allowed an incorrect retry. These observations motivate testing a rewrite through the next interaction a caller can make. We also examine delimited control at a fixed answer type. A general operational correspondence remains open.
+
+## What makes an entity an Invaluable?
+
+Consider a network inbox. A program can save a message, pass it to two consumers and let each inspect it many times. It can also pass both consumers access to the inbox. Now the first consumer can change what the second receives.
+
+We use *Invaluable* for an entity whose role in a computation depends on continued interaction with it. A value describing the entity in isolation cannot, in general, take its place. A mutable slot can have another writer. An inbox can have another reader. A serial port connects a program to a particular controller. In each case, someone outside the expression being rewritten can observe the difference.
+
+A reference or a handle can itself be a value. Copying a handle, when permitted, can give two clients access to **one** inbox. Copying the pending messages into two private queues gives each client a different inbox. A mathematical model can represent all of these arrangements with values by making the shared state and the transitions explicit. The distinction concerns which substitutions preserve the program's behavior.
+
+### Two acknowledgments and one more read
+
+Assume a first-in, first-out inbox `q` containing `ACK, ACK, END`, with no other arrivals or readers during the example. Let `take(q)` remove and return the oldest message. Evaluate pairs left to right. Compare these two applications in a call-by-value calculus with that operation.
+
+```text
+(λm. (m, m))         (take(q))
+(λr. (r(), r()))     (λ(). take(q))
+```
+
+| Evaluated argument | Pair returned | Messages consumed | Next read from q |
+| --- | --- | ---: | --- |
+| One message | (ACK, ACK) | 1 | ACK |
+| An action that receives a message | (ACK, ACK) | 2 | END |
+
+Both applications evaluate their argument once. In the first, β-reduction substitutes the message. In the second, it substitutes the action. Each application of that action reaches the same inbox. Replacing the second receive with a saved answer preserves the pair and changes the next read. Conversely, substituting the unevaluated `take(q)` for both occurrences of `m` introduces an extra receive. The two equal acknowledgments make the error invisible to a test that stops at the pair.
+
+### Which controller received the command?
+
+Suppose a test rig and a robot controller each accept the same command bytes and report the same byte count. An action constructed under the test rig's handler is invoked later under the robot's handler. If its contract selects the current handler at invocation, the robot's port must receive the command. Capturing the earlier handler would send it to the test rig. A caller comparing only the byte counts would miss the change. For an action explicitly bound to one port, the corresponding obligation is to preserve that selection for its permitted lifetime.
+
+These are thought experiments. The inbox distinguishes how many interactions occur. The port distinguishes where one interaction occurs. The [counter experiment](#what-does-β-reduction-substitute) below distinguishes a saved observation from access to the target after cleanup.
+
+The **union** in the title is the ability to compose all three uses through ordinary application. A caller can supply a value, lend access to an Invaluable or pass a computation that will interact with one later. In the [CoD proposal](https://github.com/e-wrks/cod-lang/blob/v0.5.0/spec/Calls.md#proposed-capability-contracts-for-actions), the parameter determines how the argument may be used. As [OsOP & COP](OsOP.md) explains, a `cap` bounds the effect symbols an invocation may require, and a `knowhow` implementation supplies a joint operation. The caller still needs a live target and the appropriate authority for each use. *Invaluable* is a term for this paper's argument. It introduces no new CoD kind.
 
 ## One action, two questions
 
@@ -771,7 +805,9 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-The question behind *Effectful Lambda* is what the evaluated argument of a λ-application must preserve. In the cases studied here, a caller can distinguish a saved value, a live target and a computation waiting for its next invocation. The proposed CoD account gives each a precise reception rule and checks each use against its own formal. The proposed comparison test adds a second obligation for a rewrite. Keep the operation identity of a free reference when substituting the delivered argument. The counter experiments show why those distinctions matter. They leave open a general proof that well-typed applications preserve them through every exit and later composition.
+An effectful λ-application can unite values and Invaluables in a single argument. One CoD call delivered a saved 17 alongside a loan through which the caller read 42. A subsequent write changed the second reading to 51 and left the first at 17. The same question extends beyond the store. In the inbox example the next read distinguishes one receive from two. In the serial-port example the destination distinguishes two writes with identical replies.
+
+The proposed CoD account gives saved bits, borrowed targets and deferred actions distinct reception rules. It checks each use against its own formal. A rewrite must preserve the target and its lifetime, the identity of a free operation, the timing of invocation and the handler selected under the contract. This gives us a practical test. After comparing the answers, let a second client inspect the shared state or perform the next permitted operation. The CoD runs demonstrate particular distinctions. The inbox and controller illustrate the argument under their stated assumptions. A proof covering every exit and later composition remains open.
 
 We can check an invocation’s effects against a capability and still need the selected operation to explain its behavior. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The Megaparsec control and the private CoD reader both distinguish a committed failure from a retry at the original cursor. One generic client used two library implementations of sequencing. The parser implementation preserved consumption through an empty final success. This establishes the distinction for scalar intermediates with nominal markers. The proposed cap kind and general action model remain open.
 

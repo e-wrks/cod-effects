@@ -3,7 +3,7 @@
 What does an operation keep from its construction, what does its caller supply, and what can another author add without changing it?
 
 1. [Composing Operations with Different Lifetimes](papers/ComposingAcrossLifetimes.md) asks when a scoped callback and a reusable plan agree on binding time, feedback and cleanup.
-2. [Effectful Lambda](papers/EffectfulLambda.md) and [OsOP & COP](papers/OsOP.md) investigate two aspects of one action. What must a call do to honor the capabilities its result promises? [The same stored operands](papers/EffectfulLambda.md#can-the-call-signature-choose-a-policy) expose two meanings of false.
+2. [Effectful Lambda — The Ultimate Union of Values and Invaluables](papers/EffectfulLambda.md) asks what a call must preserve when a program needs a saved value and access to a live slot, a network inbox or a robot controller's serial port. [Two identical acknowledgments](papers/EffectfulLambda.md#two-acknowledgments-and-one-more-read) leave different messages for the next reader. With [OsOP & COP](papers/OsOP.md), the paper asks how [the same stored operands](papers/EffectfulLambda.md#can-the-call-signature-choose-a-policy) can give false two meanings.
 3. [The Marginal Cost of Composition](papers/MarginalCostOfComposition.md) derives how much routing code changes when operations and enclosing scopes evolve independently.
 4. [Software Defined HLVMs](papers/AlgebraicEffectsIsAllYouNeed.md) asks when a prebuilt reader can execute a new program expressed in an existing domain vocabulary.
 5. [The Cost of Composable Parsing](papers/CostOfComposableParsing.md) asks whether recursive grammar composition in CoD can bound native stack use and approach the cost of handwritten parsing.
