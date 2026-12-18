@@ -2,11 +2,11 @@
 
 ## Abstract
 
-When can one CoD action replace another in a program that will compose it again? We investigate a hypothesis shared with [OsOP & COP](OsOP.md). Invocation and capability are two aspects of the same action. The invocation contract constrains what can happen when an action runs. Its capability contract constrains the operations in which it can participate and what those operations can promise about their results. We start with observations at invocation and ask which promises they justify.
+What must application preserve when an argument carries a live loan or a computation that may run later? In the call-by-value λ-calculus, β-reduction substitutes the evaluated argument for a bound variable. A single CoD call can deliver both a saved counter reading and a loan of the counter that cleanup has since changed.
 
-In a running CoD example, two calls return false with the same trace. Boolean choice needs a second call. A successful parse of false must stop. Keeping the two operands in the same fields and changing the operation changes the outcome. A second example tests the converse. One imported CoD helper sequenced ordinary actions and parsers through two changes of scalar result. The parser library preserved commitment. Replacing its bind with ordinary nested calls allowed a spurious retry. A private CoD reader also returned loans into two surviving owners after its scratch session closed. Its forwarding helper recognized one body. The proposed cap identifies the family and bounds incoming symbols. Whether a general relay preserves that contract still needs a compiler comparison.
+We propose a rule for ordinary sequencing in CoD. Evaluate the producer once, receive its result in fresh lexical bindings and pass it according to the continuation's declared parameter contract. Receiving an action leaves its invocation to the consumer. With [OsOP & COP](OsOP.md), we ask what each invocation does and which further compositions the public capability permits.
 
-We examine sequencing laws under explicit assumptions about preparation, allocation, invocation and further use. A finite owner budget limits substitution. For fixed-answer delimited control, explicit tail transfer accounts for a dispatch step. A reference program shows why a reusable continuation still needs a representation of where each answer goes.
+In one experiment, two increments each returned 42 whether the caller kept a loan or took a copy. The original counter ended at 42 in the first run and 41 in the second. In another, replacing a parser's sequencing protocol with ordinary nested calls allowed an incorrect retry. These examples test rewrites against observable state, effects and cleanup as well as returned answers. We also examine delimited control at a fixed answer type. A general operational correspondence remains open.
 
 ## One action, two questions
 
@@ -19,7 +19,43 @@ What does `first()` do? What entitles the second line to use `first` as an opera
 
 This is a distinction between observations of the same binding. Construction and invocation are events in time. Both events can involve both aspects. A constructor must respect ownership and preserve evidence for later operations. An invocation must realize the behavior those operations promised.
 
-The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/91efb1e/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which capabilities suffice. A useful test lets one account expose an omission in the other.
+The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which capabilities suffice. A useful test lets one account expose an omission in the other.
+
+## What does β-reduction substitute?
+
+Suppose a caller wants the old counter reading and a loan through which it can read the current one. Both come from one evaluation. Which part of the answer may change before the caller uses it?
+
+Start with the [call-by-value rule for the λ-calculus](https://www.cs.cornell.edu/courses/cs4110/2024sp/lectures/lecture14.pdf#page=1). Once the operand has evaluated to a value `v`, the step `(λa. e) v → e[a := v]` substitutes `v` for the free occurrences of `a` in `e`, avoiding capture. Two occurrences can use the same result of evaluation. The operand is evaluated even if the body ignores it.
+
+Here is the [CoD counter example](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#what-does-fresh-reception-initialize) in the proposed declaration spelling. Start n at 17.
+
+```cod
+view Observation[owner N] {
+    val saved:UInt64,
+    const ref live:const UInt64 in N,
+}
+
+proc observe(n:UInt64 in N) -> Observation[N] ∀[const owner N] {
+    defer { (n <- 42:UInt64):void }
+    return { n -> saved, n -> live }
+}
+```
+
+For this example extend the reference calculus with a store. Let ℓ designate the live counter and let `d` describe the delivered bindings `{saved = 17, live = ℓ}`, with readonly access through live. Write `e` for `pair(a.saved, load(a.live))`. The pair records two observations. The following is a prediction in mathematical notation.
+
+```text
+term                              counter at ℓ
+    (λa. e) (observe ℓ)               17
+→*  (λa. e) d                         42
+→βᵥ pair(d.saved, load(d.live))       42
+→*  pair(17, 42)                      42
+```
+
+The first `→*` includes preparation of the saved bits and selection of the target, followed by cleanup and successful delivery. Only then does the β-step apply. Taking both readings at delivery would lose 17. Freezing the target's contents during preparation would lose 42. Substituting the expression `observe ℓ` twice could repeat its effects. Conversely, `(λa. 0) (observe ℓ)` still leaves 42 in the counter. Rewriting that application directly to zero would erase the write. If cleanup cancels delivery, neither application reaches the β-step.
+
+In the [installed controls](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7841897617), separate producers gave the saved 17 and a loan that read 42, then 51 after another write. The combined record passed declaration and provider checks but stopped in hosted execution. The [two increments](#what-did-the-two-increments-change) give an executable test of a different error. Substituting a copy for a selected target preserved both return values while changing the final store.
+
+For an already constructed Ordinary composition, let x and k denote the selected actions. Model its invocation as `(λa. k(a)) (x())`. The argument can itself be a [selected action](#where-can-the-caller-stop). Evaluating x once can deliver that selection to k, which may discard it or invoke it under a later supply. The [proposal for bind](#what-must-the-next-continuation-accept) makes the intervening reception and argument check explicit. Other protocols can have additional work, as the [parser's commitment rule](#the-family-survives-does-commitment) demonstrates.
 
 ## What does a monad author supply?
 
@@ -433,9 +469,9 @@ view a:A := self.first()
 return self.next(a)
 ```
 
-The [view kind](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Storage.md#results-admitted-by-the-view-kind) admits results that can be received without losing their declared modes. Here `:=` introduces [fresh lexical bindings](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/ResultsAndCleanup.md#reception-under-a-view-binder) from one invocation. Prepare independent bits before cleanup. For a loan retain the selected target and its access. For a returned action retain its complete selection without invoking it. Nested components keep their logical paths. A failed cleanup publishes no intermediate.
+The [view kind](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Storage.md#results-admitted-by-the-view-kind) admits results that can be received without losing their declared modes. CoD's `:=` introduces [fresh lexical bindings](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/ResultsAndCleanup.md#reception-under-a-view-binder) from one invocation. In the [β-reduction example](#what-does-β-reduction-substitute), the mathematical notation `e[a := d]` describes how the body uses that delivery. Two occurrences of `a` can refer to the same bindings without copying a lexical record. At `self.next(a)`, the formal P determines whether the continuation reads bits, borrows a target or lexical record, or receives a callable selection. The proof `A -> P` licenses that application. It neither evaluates a term nor extends the lifetime of a borrowed slot.
 
-For example, [one record](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#what-does-fresh-reception-initialize) takes a snapshot and a loan of the same counter. If cleanup changes 17 to 42, the first field should give 17 and the second 42. A loan of the surviving counter can escape. A loan of the snapshot slot must fail. This local argument assumes ordinary checking tracks each dependency through every exit. The installed control ran the two components separately. Hosting the combined record stopped at the lexical result.
+For the counter, a loan of the surviving target can escape. A loan of the snapshot slot must fail. The [local safety argument](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/design/ActionReceiverConstraints.md#which-loan-survives-the-bind) assumes ordinary checking tracks each dependency through every exit.
 
 #### What did the two increments change?
 
@@ -492,7 +528,8 @@ We use **reduction** for a directed step and **normalization** for reaching a sp
 
 | Expression or judgment | What changes |
 | --- | --- |
-| `(λx.e) v → e[x := v]` | Term β substitutes a value into a term. |
+| `(λx.e) v → e[x := v]` | Call-by-value β substitutes the evaluated argument into the body, avoiding capture. |
+| `A -> P` in `∃[arg P, A -> P]` | A static judgment checks whether the continuation can accept each permitted delivery. There is no reduction step here. |
 | `(ΛA.e)[T] → e[A := T]` | Type application to a polymorphic term in System F still produces a term. |
 | Given `f : ∀A.τ`, infer `f[T] : τ[A := T]` | ∀-elimination instantiates the type without needing the body of f. |
 | `(λA:Type. Pair[A,A]) T → Pair[T,T]` | Type-operator β in System Fω computes a type. |
@@ -645,6 +682,8 @@ An implementation test should alternate fallback methods under a fixed stack lim
 
 ## What would establish the thesis?
 
+For Ordinary, compare a call of an already constructed composite with [one explicit reception and one application](#what-must-the-next-continuation-accept) using the same selected operands. Hold the initial store, live owners and supplies fixed. Compare the number and order of entries, effects and cleanup, the result or departure, and the state a client can subsequently observe. Then try the next operation under the same public contract. A lost loan or an extra invocation refutes the proposed correspondence even if the printed answers agree. Moving construction into this comparison also requires accounting for reservation and failure.
+
 The [bundled client](../applications/monad/shipment.cod) exercises imported sequencing, mapping and selection of a further action with `join`. The [explicit-call comparator](../applications/monad/__main__.cod) supplies independent observations of effect order and allocation refusal. These runs establish behavior for the selected instances. To test separate compilation, hold the compiled library fixed, add a new compatible action and check both a successful call and rejection of a missing required binding. [Evidence and compiler work](../applications/monad/protocol.md#implementing-the-library)
 
 For the further control claim, translate a typed, fixed-answer `shift/reset` term to action receivers and read the generated control states back as terms. The nested-capture case must give 20, and a resumption that returns a function must still give 4 and 9 to its two later callers. A translation that matches the filing trace but fails either case loses a distinction the source language can express. The machine above explains these results for its stated fragment. CoD’s dynamic bindings, finite owner budgets and exclusive cleanup each add observations that a broader correspondence must preserve.
@@ -666,6 +705,8 @@ Two applications need different parts of that result. A [closed seat traversal](
 The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-functor) supplies the library-only comparison: the executor already represents warehouse fallback as instructions and graph edges. The [composition-cost paper](MarginalCostOfComposition.md#counting-the-things-authors-must-supply) supplies a separate engineering question: how many declarations must change when an audit policy is added? A typed action could be one implementation of the reusable middle in these examples. The [DBMR study](https://github.com/e-wrks/dsds/blob/main/papers/DSDS.md#give-each-observation-a-consistency-contract) separately determines which database updates commit together. Repeating a continuation after a reservation has committed would issue another operation unless the service supplies a stronger contract.
 
 ## Conclusion
+
+The question behind *Effectful Lambda* is what the evaluated argument of a λ-application must preserve. In the cases studied here, a caller can distinguish a saved value, a live target and a computation waiting for its next invocation. The proposed CoD account gives each a precise reception rule and checks each use against its own formal. The counter experiments show why those distinctions matter. They leave open a general proof that well-typed applications preserve them through every exit and later composition.
 
 Invocation and capability constrain each other in the programs we examined. Equal invocation contracts and equal first returns leave the second-call decision open. A choice operation with a type-correct result still owes the right entry, exit and rollback behavior. The Megaparsec control and the private CoD reader both distinguish a committed failure from a retry at the original cursor. One generic client used two library implementations of sequencing. The parser implementation preserved consumption through an empty final success. This establishes the distinction for scalar intermediates with nominal markers. The proposed cap kind and general action model remain open.
 
