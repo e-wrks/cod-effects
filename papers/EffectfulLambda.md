@@ -19,6 +19,8 @@ What does `first()` do? What entitles the second line to use `first` as an opera
 
 This is a distinction between observations of the same binding. Construction and invocation are events in time. Both events can involve both aspects. A constructor must respect ownership and preserve evidence for later operations. An invocation must realize the behavior those operations promised.
 
+In the [foreground and background reading](OsOP.md#foreground-operation-latent-effects), the chosen `knowhow` implementation runs the composition in the foreground. The resulting action’s `cap` bounds the effects still latent in it. Suppose we assemble `done` under one trace handler and invoke it under another, with no intervening installation. If a reader traces, it must reach the second handler. If the operator itself traces while assembling the choice, that trace belongs to the first handler. Substituting the evaluated action for a parameter must preserve both observations, even when moving a trace would leave the parser’s answer unchanged.
+
 The [released callable rules](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#callable-selection-and-storage) give us a baseline for running examples. The [candidate action contract](https://github.com/e-wrks/cod-lang/blob/1cbc9fdd4333540ef7635aa0025435fee6708ac4/spec/Calls.md#proposed-capability-contracts-for-actions) is an experiment. This paper can be wrong about what a call needs to preserve. Its companion can be wrong about which operations and effect bounds suffice. A useful test lets one account expose an omission in the other.
 
 ## What does β-reduction substitute?

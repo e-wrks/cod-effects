@@ -53,6 +53,14 @@ action done = first <|> r
 
 For the second line, the client still needs evidence for `Alternative[TextParser]`. Hide that evidence and the author loses a line of code. Leave it intact but omit a required trace installation and the client can assemble the choice yet fail the check at invocation.
 
+### Foreground operation, latent effects
+
+Follow the active thread of execution through the first line. In the foreground, the chosen `knowhow` implementation runs the joint operation that builds `first`. In the background, the result’s `cap` bounds its latent effects. A reader may eventually trace a token. No tracing has to take place while these two readers become partners.
+
+Now call `done()`. If a reader traces, that call to the current handler becomes part of the foreground computation. If the first reader succeeds silently, the whole choice can finish without tracing once. The public capability is the same in both runs.
+
+“Background” describes potential. There is no waiting worker, captured handler or scheduled invocation. The operator can also have immediate effects of its own. [Effectful Lambda](EffectfulLambda.md#one-action-two-questions) follows the same distinction through a second application.
+
 <a id="two-readings-of-cop"></a>
 
 ### Will the Real COP Please Stand Up?
