@@ -161,6 +161,12 @@ Exchange `@market` and `@tier` in the definitions between `region Shop {}` and `
 
 The [42-case comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7831374013) also checked all subsets of the three later supplies after the helper's own installation expired. The two versions require the same symbols overall. A client that can stop early needs to know which call requires each one.
 
+## What did the private compiler preserve?
+
+The [two corrected profiles](https://github.com/e-wrks/cod-seed/tree/b669a296ae40627807b2d5874db64d4e467e5e72/workloads/level-3/nested-forwarding#where-requirements-belong) passed the selector through one, two and eight identity calls. Two returns added 80 bytes of client object text. All four relay counts including zero used the same 16 regional requests totaling 323 bytes. The earlier inferred compiler admitted 12 missing supplies in the 42 cases. The corrected checker preserved the later demand after the helper returned. Even when both layers request the same symbol, the first call's expired installation cannot supply the second.
+
+Forwarding a selector more times does not add another invocation layer. The [next caller](ThreeStops.md) wants to save a market or a particular quote and still price the order later.
+
 ## Which forwarding step is missing?
 
 Add these helpers before demo. Stop after marker 1 and print `ignore(chooseMarket)`. It prints 7 without reading a market, tier or quantity. Change only that expression to `ignore(keep(chooseMarket))`. The checked booter stops at the application of keep with a generic instantiation limit. No provider is emitted.
