@@ -166,21 +166,3 @@ The [42-case comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomme
 The [two corrected profiles](https://github.com/e-wrks/cod-seed/tree/b669a296ae40627807b2d5874db64d4e467e5e72/workloads/level-3/nested-forwarding#where-requirements-belong) passed the selector through one, two and eight identity calls. Two returns added 80 bytes of client object text. All four relay counts including zero used the same 16 regional requests totaling 323 bytes. The earlier inferred compiler admitted 12 missing supplies in the 42 cases. The corrected checker preserved the later demand after the helper returned. Even when both layers request the same symbol, the first call's expired installation cannot supply the second.
 
 Forwarding a selector more times does not add another invocation layer. The [next caller](ThreeStops.md) wants to save a market or a particular quote and still price the order later.
-
-## Which forwarding step is missing?
-
-Add these helpers before demo. Stop after marker 1 and print `ignore(chooseMarket)`. It prints 7 without reading a market, tier or quantity. Change only that expression to `ignore(keep(chooseMarket))`. The checked booter stops at the application of keep with a generic instantiation limit. No provider is emitted.
-
-```cod
-proc ignore(action plan:[-> action[-> A] throwing X from F in G] throwing Y from H in G)
-    -> UInt64 where [A, X, Y, F, H, const owner G] {
-    return 7:UInt64
-}
-
-proc keep(action plan:[-> action[-> A] throwing X from F in G] throwing Y from H in G)
-    -> action[-> action[-> A] throwing X from F in G] throwing Y from H in G where [A, X, Y, F, H, const owner G] {
-    return plan
-}
-```
-
-The same nested input is accepted when ignored. The next test is whether the entire contract survives the return, with the two sets of incoming symbols, both checked departure sets and the one receiver owner still in their original positions. An implementation can check the return without requiring an invocation. A later explicit call must still account for the demands of the stage it enters.
