@@ -259,9 +259,9 @@ In the [native control](https://github.com/e-wrks/cod-seed/blob/6407c8df/workloa
 ```cod
 export cap Parsing {
     using @input_rule,
-    here @reject() -> ⊥,
+    export here @reject() -> ⊥,
 }
-export cap Tracing { proc @trace(offset:UInt64) }
+export cap Tracing { export proc @trace(offset:UInt64) }
 export cap TextParser extends Parsing, Tracing {}
 
 proc run(action p:[-> bool] with TextParser in G) -> bool
@@ -270,9 +270,11 @@ proc run(action p:[-> bool] with TextParser in G) -> bool
 }
 ```
 
-Here `@input_rule` already exists as a free symbol. With only this public promise, run must account for all three symbols. Even a constant false receiver may reach run through that interface. No current operation need use trace. A later reader can need it without a change to the bind or choice implementations. This is the cost of an [environment ceiling on the cap](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Calls.md#cap-declarations-and-parameters).
+Here `@input_rule` already exists as a free symbol. With only this public promise, run must account for all three symbols. Even a constant false receiver may reach run through that interface. No current operation need use trace. A later reader can need it without a change to the bind or choice implementations. This is the cost of an [environment ceiling on the cap](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/spec/Calls.md#cap-declarations-and-parameters).
 
-Remove Tracing from the parent list. The constant and a reader needing only `@input_rule` still qualify. A reader reaching `@trace` through a helper fails admission. Install the trace handler locally around that use and admission succeeds. Move the use into a factory instead. A later installation around invocation cannot cover the earlier call. Conversely, creating or storing the reader alone does not incur its future invocation requirements.
+Remove only the inner `export` on `@trace`. A client can no longer install `TextParser::@trace` directly. The implementation of run still owes all three symbols when it invokes p. The tracing module can supply the private symbol for the duration of a callback. Moving the invocation outside that callback loses the supply. A client-defined symbol of the same spelling cannot replace it. This is the [visibility rule](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/spec/Modules.md#selecting-cap-members) applied to the reader passed to run.
+
+Restore the export and remove Tracing from the parent list. The constant and a reader needing only `@input_rule` still qualify. A reader reaching `@trace` through a helper fails admission. Install the trace handler locally around that use and admission succeeds. Move the use into a factory instead. A later installation around invocation cannot cover the earlier call. Conversely, creating or storing the reader alone does not incur its future invocation requirements.
 
 Infer ordinary requirements for the actual factory and knowhow operation bodies. Preserve [family-wide checking](https://github.com/e-wrks/cod-lang/blob/v0.4.0/spec/Calls.md#incoming-bindings-and-checked-departures) after definite local discharge, including methods that will not run on this input. Several implementations can serve one cap. Changing one body must leave the admission rule for the others intact.
 
@@ -280,7 +282,7 @@ Infer ordinary requirements for the actual factory and knowhow operation bodies.
 
 Take the [two caps with identical capabilities](OsOP.md#same-effects-different-joint-operations). TextParser inherits the implementation of choice for Parsing. Replay includes the same rejection symbol through `using Parsing::@reject`. An action under either cap can reach a handler installed for that symbol. Only TextParser can rely on that inheritance to build a choice. Check the operation at the child cap, including the result’s obligation to account for tracing.
 
-Here is a smaller [proposed test](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/design/ActionReceiverConstraints.md#what-does-a-sub-cap-inherit) for substituting an action into a consumer. Assume `saved` reads the state declared by BaseCap. Service inherits it and Monitor includes it. Audit declares an independent symbol of the same name.
+Here is a smaller [proposed test](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/design/ActionReceiverConstraints.md#what-does-a-sub-cap-inherit) for substituting an action into a consumer. Assume `saved` reads the state declared by BaseCap. Service inherits it and Monitor includes it. Audit declares an independent symbol of the same name.
 
 ```cod
 effect Service::@state <- 17:Int64

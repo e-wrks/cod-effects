@@ -348,14 +348,14 @@ The private parser client supports [two changes of result](https://github.com/e-
 
 The author of a tracing reader has never met the author of bind. Who should be able to admit the reader?
 
-Assume the host already declares the free symbol `@input_rule`. The following [proposed declarations](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Source.md#cap-declarations-and-binders) put the rejection destination and the tracing procedure in separate caps.
+Assume the module declares a private free symbol `@input_rule`. The following [proposed declarations](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/spec/Source.md#cap-declarations-and-binders) put the rejection destination and the tracing procedure in separate caps.
 
 ```cod
 export cap Parsing {
     using @input_rule,
-    here @reject() -> ⊥,
+    export here @reject() -> ⊥,
 }
-export cap Tracing { proc @trace(offset:UInt64) }
+export cap Tracing { export proc @trace(offset:UInt64) }
 export cap TextParser extends Parsing, Tracing {}
 export cap Replay {
     using @input_rule,
@@ -365,7 +365,9 @@ export cap Replay {
 export cap Ordinary;
 ```
 
-Give TextParser implementations of `Monad[TextParser]`, `Alternative[TextParser]` and `Parser[TextParser]`. Which implementation gets to say whether a new action can use trace? Under [the cap proposal](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Calls.md#cap-declarations-and-parameters), none of them. They all work with the same ceiling. Switching the body of attempt or adding an unrelated implementation leaves admission alone. We keep the [implementation-level alternative](https://github.com/e-wrks/cod-effects/blob/3a216d650ad85b4903732c9e2be8f623d2ae66b0/papers/OsOP.md#which-participant-knows-the-environment) as the historical comparison.
+Which parts of the environment can a client provide directly? The [public member table](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/spec/Modules.md#selecting-cap-members) of TextParser exposes rejection and tracing. The module supplies its private input binding around a callback. All three identities still count at invocation. This lets a library control the lifetime of a borrowed input without making its internal binding part of the client's vocabulary.
+
+Give TextParser implementations of `Monad[TextParser]`, `Alternative[TextParser]` and `Parser[TextParser]`. Which implementation gets to say whether a new action can use trace? Under [the cap proposal](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/spec/Calls.md#cap-declarations-and-parameters), none of them. They all work with the same ceiling. Switching the body of attempt or adding an unrelated implementation leaves admission alone. We keep the [implementation-level alternative](https://github.com/e-wrks/cod-effects/blob/3a216d650ad85b4903732c9e2be8f623d2ae66b0/papers/OsOP.md#which-participant-knows-the-environment) as the historical comparison.
 
 ### Same effects, different joint operations
 
@@ -373,7 +375,7 @@ For a second experiment remove the direct implementations. Suppose Parsing suppl
 
 The inherited choice must take TextParser actions and return a TextParser action. A parent that handles input and rejection has yet to cover tracing. The [invocation test](EffectfulLambda.md#which-installation-reaches-an-inherited-action) observes that remaining obligation at the point of use.
 
-Suppose two parents inherit the same implementation. Our [selection rule](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Calls.md#inheriting-knowhow-implementations-through-caps) counts it once under the same substitution. A descendant can specialize an ancestor’s implementation. Give each incomparable parent its own choice and the child must resolve the conflict, for instance by supplying its own. Reversing the parents cannot settle which reader runs.
+Suppose two parents inherit the same implementation. Our [selection rule](https://github.com/e-wrks/cod-lang/blob/1fec4812edf6df01536b18d0313f18aeca6809c5/spec/Calls.md#inheriting-knowhow-implementations-through-caps) counts it once under the same substitution. A descendant can specialize an ancestor’s implementation. Give each incomparable parent its own choice and the child must resolve the conflict, for instance by supplying its own. Reversing the parents cannot settle which reader runs.
 
 ### The cost of a wider ceiling
 
