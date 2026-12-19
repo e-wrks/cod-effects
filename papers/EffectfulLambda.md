@@ -549,10 +549,11 @@ For the [grammar comparison](https://github.com/e-wrks/cod-effects/issues/10), c
 
 ## How does a pure function compose with an effectful expression?
 
-The source signature determines what is left for the caller to supply. For an existing value, two functions compose directly. In the example, `filing_batch` maps a report ID to a batch and `shelf_for_batch` maps that batch to a shelf.
+The source signature determines what is left for the caller to supply. The [working language](https://github.com/e-wrks/cod-lang/blob/41c8d110110545d5249bcfb7a1254708a13b9a63/spec/Calls.md#owned-callables) lets a plain `functor` declare each of the two archive operations below. With an existing ID, the direct calls need no receiver. Keeping their composition for later requires a live owner and allocation authority.
 
 ```cod
-(shelf_for_batch · filing_batch)(id)
+val shelf <- shelf_for_batch(filing_batch(id))
+func locate in desk = shelf_for_batch · filing_batch
 ```
 
 For unary functions, `(g · f)(x)` computes `g(f(x))`. The same operator can compose a function with a unary action. If `reporting` needs a booking outcome, the composite still accepts that argument. For an action that already has all its inputs, mapping transforms the normal result of the niladic invocation. [Operation families](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md#operation-families)
@@ -564,6 +565,8 @@ action shelved = (shelf_for_batch · filing_batch) · reporting
 # All inputs are already selected.
 action ready = shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch
 ```
+
+The [installed comparison](../applications/monad/README.md#mapping-an-issued-report) uses explicit receivers and two binds on the niladic path. It checks the answers for these particular total functions. The function-only mapper and direct entry of the new declaration require separate verification.
 
 Calling `shelved(outcome)` or `ready()` on a successful path issues one report and computes its shelf. Only the second action has to obtain a quote. If quotation fails, the original exception reaches the caller and neither mapper runs. A normal report ID of 171080 gives shelf 17. [Action definitions](../applications/monad/shipping.cod) · [Filing functions](../applications/monad/audit.cod)
 
