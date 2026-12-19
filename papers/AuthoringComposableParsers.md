@@ -1083,7 +1083,7 @@ The [scoped rejection trial](#when-the-library-handles-rejection) lets a product
 
 [Runtime actions](#when-does-a-group-have-its-own-diagnostic) gave the grammar one executable order. The independent mapper trial preserved successful zero and skipped both failures. The grouping experiment identifies a limit on reuse. A named pair still shares the surrounding failure history unless its caller supplies a choice boundary. A public parser API needs to explain who owns that boundary, and how a rule can be reused without moving the responsibility into each application. These are intermediate results.
 
-In the [cap-qualified grammar](#what-belongs-on-a-grammar-line), the author chose the parser family at each leaf and wrote the five compositions without repeating it. Adding and moving a rule matched the reference edit sizes. Moving the retry boundary still took more work. The public library and final author assessment remain open.
+In the [cap-qualified grammar](#what-belongs-on-a-grammar-line), the author wrote `Parsing::action` at each leaf and left the cap implicit in all five compositions. The private reader used a nominal marker for Parsing. Adding and moving a rule matched the reference edit sizes. Moving the retry boundary still took more work. The public library and final author assessment remain open.
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
