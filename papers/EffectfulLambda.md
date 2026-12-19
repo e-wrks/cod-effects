@@ -167,15 +167,20 @@ These are the last two choices and one direct observation from the [archived CoD
 
 ### What must survive another composition?
 
-[OsOP and COP](OsOP.md#a-joint-venture-with-a-return-customer) ask complementary questions here. Who supplies the joint operation on q and r? Which effects can the next invocation require? In the [candidate contract](https://github.com/e-wrks/cod-lang/blob/1fc847da48a8e17a11e86f0e011b4a5e6e19aebe/spec/Calls.md#asserting-and-forwarding-a-cap), M is a declared cap and G the receiver owner. The cap identifies the computation family and bounds the symbols that invoking its actions may require. A cap alone supplies no operation.
+[OsOP and COP](OsOP.md#what-a-binding-commits-to) ask complementary questions here. Who supplies the joint operation on q and r? Which effects can the next invocation require? In the [action proposal](https://github.com/e-wrks/cod-lang/blob/279ff88770d1f024cc24bb53030a2b83d75bb072/spec/Calls.md#asserting-and-forwarding-a-cap), M is a declared cap and G the receiver owner. Suppose the enclosing helper declares `cap M` and requires `Parser[M]`. Compare four ways to bind the same choice, one at a time.
 
 ```cod
 action pair = q <|> r
-action checked:[-> bool] in G = q <|> r
-action typed:[-> bool] with M in G = q <|> r
+M::action pair = q <|> r
+action pair:[-> bool] in G = q <|> r
+action pair:[-> bool] with M in G = q <|> r
 ```
 
-Declare `cap M` and require `Parser[M]` in the enclosing generic clause. The assertion `with M` checks that established cap. It never introduces a new parameter. Try p with each of the three results. The second declaration checks the invocation contract and preserves the inferred family. The third checks M as well. A generic operation must establish what its caller can do next even when the producer hides both receivers.
+The first preserves the result as delivered. In the second, `M::action` checks the already bound M and leaves the invocation to inference. The third writes the invocation and placement. The fourth states both promises. Each must preserve the selected interpretation. Try `p <|> pair` after each binding. A relay that forgets the evidence for choice can still return a callable with the right signature and cap, yet leave this expression ill-typed.
+
+Instantiate M with [TextParser](#when-is-a-symbol-required). Assemble pair under one trace handler and forward it as `M::action saved = pair`. Invoke saved under a second handler. A trace issued directly by the chosen reader must reach that second handler. The cap survives forwarding. The dynamic binding is determined at the request.
+
+A smaller [private relay](https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/Relay.cod) isolates this last distinction with a number. Two actions read the same `Rate::@boost` under distinct caps. A generic helper binds `M::action saved = p` and returns saved before any boost is installed. With a boost of 2 the first receiver gives 42. Under a nested installation the other adds 8 to 70. After restoration the first again gives 42. Removing the outer supply leaves the first invocation uncovered, even with a silent receiver behind that same interface. Exchanging the caps fails even when both allow exactly the same symbol. This checks forwarding and invocation. The choice example also needs evidence for the next joint operation.
 
 ### Which owners belong to an invocation?
 

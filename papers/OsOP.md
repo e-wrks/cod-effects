@@ -16,7 +16,7 @@ Working paper · [Executable model](examples/OsOP.hs) · [Composition question](
 
 What can independently authored objects do together, and what does the result promise to the next caller? We study a hypothesis with [Effectful Lambda](https://github.com/e-wrks/cod-effects/pull/28). **Objects-Oriented Programming (OsOP)** gives the participants a joint operation through a `knowhow` implementation. A declaring head distinguishes even identically named operations on the same operands. A second head can share an existing operation explicitly. **Capability-Oriented Programming (COP)** bounds the effects their work can require. In our proposal a capability is a set of effect symbols. The next author can compose two actions by writing a single operator. The compiler checks both the operation and the effects that can reach its caller.
 
-We propose a nominal `cap` identifying a computation family and bounding its incoming environment. Evidence for a `knowhow` supplies the operations the participants can use together. In a small typed model a general sequencing helper preserves the distinction between predicate choice and parser choice. A second experiment exposes a limit of that model. Two implementations preserve the same static guarantee, produce the same failure and leave the same cursor. One still makes an extra call. In a private CoD program the same saved invocation also supported two different operations. Each caller’s public promise fixed its operation during preparation. We ask which guarantees belong in CoD’s action contract and which a library must establish in its implementation. In another private trial one generic helper sequenced ordinary actions and parsers. The parser implementation retained commitment across both binds. The trials use earlier nominal markers or local caps. We propose a further test in which two families share every symbol and only one inherits the operation.
+We propose a nominal `cap` identifying a computation family and bounding its incoming environment. In `Parsing::action`, the author chooses that family while the receiver determines how to call the action. Evidence for a `knowhow` supplies the operations the participants can use together. In a small typed model a general sequencing helper preserves the distinction between predicate choice and parser choice. A second experiment exposes a limit of that model. Two implementations preserve the same static guarantee, produce the same failure and leave the same cursor. One still makes an extra call. In a private CoD program the same saved invocation also supported two different operations. Each caller’s public promise fixed its operation during preparation. We ask which guarantees belong in CoD’s action contract and which a library must establish in its implementation. In another private trial one generic helper sequenced ordinary actions and parsers. The parser implementation retained commitment across both binds. The trials use earlier nominal markers or local caps. We propose a further test in which two families share every symbol and only one inherits the operation.
 
 ## The extra letter
 
@@ -208,7 +208,21 @@ A separate argument would be needed for associativity. In the [grouping experime
 
 ### What a binding commits to
 
-An action binding, formal, field or result must have an unambiguous presentation. The [proposed spelling](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f29685544f34bcd9c045976e/spec/Calls.md#asserting-and-forwarding-a-cap) is an assertion. M in `with M` is already declared. A concrete `with TextParser` result can leave the client to establish the required operations. A result promising `with Parser[TextParser]` additionally publishes the selected Parser evidence and its mandatory prerequisites, subject to visibility. Transparent forwarding must preserve the evidence the client already has.
+What can we tell about two readers before we know how to call either one?
+
+```cod
+Parsing::action frameLength = make InlineFrame(limit) in g
+Parsing::action payload = make Body(false) in g
+action countedFrame = frameLength >>= payload
+```
+
+Read the first line as “declare frameLength under Parsing.” The left margin shows a common promise about effects. The flow of data reveals two different jobs. One takes no arguments and delivers a length. The other needs that length to know how many bytes to take. In the [cap-qualified declaration](https://github.com/e-wrks/cod-lang/blob/279ff88770d1f024cc24bb53030a2b83d75bb072/spec/Calls.md#asserting-and-forwarding-a-cap), the author chooses the cap and each receiver determines its own invocation.
+
+Suppose Parsing includes the rejection symbol and has a single implementation of `Monad[Parsing]`. Hide that implementation. The two bindings can stand. The third line loses its justification. Restore the implementation and remove the rejection handler from the eventual run. The author can assemble the grammar again, but calling it with an uncovered rejection requirement fails checking. **OsOP explains what we can build together. COP tells the next caller what to have ready.**
+
+The name frameLength is local. In `Parsing::@reject`, the same qualifier tells us where to look up a member symbol. Declaring an action under Parsing adds no member and installs no handler.
+
+What travels across a module boundary? A public result written `with TextParser` can leave the client to establish the required operations. A result promising `with Parser[TextParser]` additionally publishes the selected Parser evidence and its mandatory prerequisites, subject to visibility. Transparent forwarding must preserve the evidence the client already has.
 
 * **Ordinary action.** A receiver presented under Ordinary can use `Monad[Ordinary]` when that implementation is available. A unary action can serve as a continuation. A ready Boolean action needs a further basis for predicate choice. Successful sequencing alone cannot establish what false means.
 * **Specialized action.** A factory promising a parser of T can choose among several concrete parser receivers at run time. Every normal delivery must support that promise. Inferring `action selected = select_rule(config)` retains it, even when the client also writes an invocation signature.
@@ -364,11 +378,11 @@ How far can we test the distinction without a parser? In a [private comparison](
 
 What happens when both participants pass through one helper? In the [forwarding trial](EffectfulLambda.md#can-the-same-helper-return-either-computation), each call retained the cap of its argument. The charge procedure accepted a returned Retail quote. Passing the returned selection to the Pricing bill still failed even though the two caps allowed exactly the same symbols. Sharing the implementation of keep gives a client no grounds to exchange the two roles. At [a single selector call](EffectfulLambda.md#which-arguments-have-to-agree), a repeated cap parameter makes agreement a condition of the joint operation. The caller can still observe which participant the policy chose.
 
-Try a constant receiver f with no incoming requirements. Its invocation returns false. Bind f once in each role.
+Now hold the invocation fixed and change the cap. Suppose f is a receiver with one call method. It takes no arguments, returns false and has no incoming requirements. Present that same receiver twice under the proposed rule.
 
 ```cod
-action p:[-> bool] with TextParser in g = f
-action q:[-> bool] with Ordinary in g = f
+TextParser::action p = f
+Ordinary::action q = f
 action parsed = p <|> fallback
 action tested = either(q, alternative)
 ```
@@ -430,7 +444,7 @@ The [action proposal](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f2
 
 In private CoD runs, the same sequencing helper used the ordinary and parser implementations on scalar intermediates. In a separate comparison, an identical invocation tag supported two different compositions because each demand already fixed its operation. Whether an independent reader can recover both promises remains open.
 
-These findings inform the joint hypothesis with [Effectful Lambda](https://github.com/e-wrks/cod-effects/pull/28). The operations an action supports constrain its execution. A prepared call site or a runtime selection must preserve each observable distinction the implementation promises. Observations of that execution can force us to strengthen, relocate or abandon a proposed guarantee. The cap separates a stable admission rule from changing operation bodies. How well the rule works for independent clients still needs a compiler comparison.
+These findings inform the joint hypothesis with [Effectful Lambda](https://github.com/e-wrks/cod-effects/pull/28). The operations an action supports constrain its execution. A prepared call site or a runtime selection must preserve each observable distinction the implementation promises. Observations of that execution can force us to strengthen, relocate or abandon a proposed guarantee. The cap separates a stable admission rule from changing operation bodies. In [the grammar](AuthoringComposableParsers.md#what-belongs-on-a-grammar-line), two different invocation signatures share the qualifier `Parsing::action`. A full test across a module boundary still needs an exported parser cap.
 
 An independently compiled CoD client should test both aspects together. Can it perform the next composition through a public result, and does the resulting program make exactly the permitted calls? A simpler interface that preserves both observations would weaken the case for mandatory capability declarations. A failure that persists even with a preserved policy would challenge the proposed division of work between compiler and library.
 
