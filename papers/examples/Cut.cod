@@ -1,0 +1,101 @@
+# Scoped commitment for the four-line grammar in the authoring paper.
+using "pcl/Boundary.cod" { during, read_lines, token, number, end_line }
+using symbol "pcl/Boundary.cod" @reject
+using "pcl/Alternative.cod" { Parsing, Alternative }
+using "monad" (<|>)
+using "pcl" { Diagnostic, ParseRun, ParseSession, SourceBytes, SourceLine, SourceLines, fresh_run, skip_line }
+using "std:text-storage" { utf8_byte, utf8_size }
+using symbol "std:io" @print;
+
+here symbol @committed() -> ⊥;
+proc accepted(here suffix() -> void) -> bool {
+    effect @reject = () => { return false }
+    suffix()
+    return true
+}
+proc cut(here suffix() -> void) -> void {
+    if (!accepted(suffix)) { behave @committed() }
+}
+
+data Inline <: Parsing {}
+data Alias <: Parsing {}
+data Raw <: Parsing {}
+const proc Inline.(())() -> UInt64 {
+    token("frame a [")
+    cut() {{
+        val n <- number(1, "length", "overflow")
+        token("]:")
+        if (n == 1) { token("x") }
+        end_line()
+    }}
+    return 1
+}
+const proc Alias.(())() -> UInt64 {
+    token("frame a =")
+    cut() {{
+        token(" old")
+        end_line()
+    }}
+    return 2
+}
+const proc Raw.(())() -> UInt64 { return 0 }
+
+region Input { ref bytes:SourceBytes, ref lines:SourceLines }
+data Plan[owner G] { action read:[-> UInt64] with Parsing in G }
+region Rules { ref plan:const Plan }
+proc prepare() -> own region :Rules {
+    return make region g:Rules {
+        Parsing::action frame = make Inline in g {}
+        Parsing::action alias = make Alias in g {}
+        Parsing::action raw = make Raw in g {}
+        action rule = frame <|> alias <|> raw
+        plan = make Plan in g { read = rule }
+    }
+}
+
+proc enter(plan:const Plan in G, ref result:UInt64 in L)
+    -> bool ∀[const owner G, const owner L] {
+    effect @committed = () => { return false }
+    result <- plan.read()
+    return true
+}
+proc step(plan:const Plan in G, source:const SourceBytes in S,
+    lines:const SourceLines in S, ref run:ParseSession in P)
+    -> void ∀[const owner G, const owner S, owner P] {
+    val id <- 41:UInt64
+    if (!enter(plan, id)) { assert id == 41; behave @reject() }
+    if (id == 0) { skip_line(run, source, lines) }
+    behave @print(id);
+    (run.state.published <- run.state.published + 1):void
+}
+proc drive(plan:const Plan in G, source:const SourceBytes in S,
+    lines:const SourceLines in S, ref run:ParseSession in P, issue:Diagnostic in P)
+    -> void ∀[const owner G, const owner S, owner P] {
+    read_lines(() => {{ behave @print(issue.offset) }}, source, lines, run, issue) {{
+        step(plan, source, lines, run)
+    }}
+}
+# The outer reject installation is a checked-driver requirement. It must stay idle.
+# The input has four 13-byte lines, the last without LF.
+proc check(text:const String in T) -> void ∀[const owner T] {
+    effect @reject = () => { behave @print(998:UInt64); return }
+    val size <- utf8_size(text)
+    assert size == 55
+    own region input:Input <- make region() {
+        bytes = make SourceBytes(size, 0:UInt8)
+        lines = make SourceLines(4, make SourceLine { first <- 0; past <- 0 })
+    }
+    for (i in 0:UInt64 .. size) { (input.bytes[i] <- utf8_byte(text, i)):void }
+    for (i in 0:UInt64 .. 4:UInt64) {{
+        val start <- i * 14;
+        (input.lines[i] <- make SourceLine { first <- start; past <- start + 13 }):void
+    }}
+    own region parse:ParseRun <- fresh_run(32)
+    own region grammar:Rules <- prepare()
+    during(input.bytes, input.lines, parse.session, parse.issue) {{
+        drive(grammar.plan, input.bytes, input.lines, parse.session, parse.issue)
+    }}
+    behave @print(parse.session.state.published)
+    behave @print(parse.session.state.registered)
+}
+check("frame a [x]:x\nframe a = old\nframe a [1?:x\nframe a [1]:x");
