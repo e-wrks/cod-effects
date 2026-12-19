@@ -1047,7 +1047,29 @@ In the [replay][qualified-replay], 864 observations across eight versions, six i
 | Retry the whole reference arm | +6 / −3 | +1 / −1 |
 | Lower the maximum and update the diagnostic | +2 / −2 | +1 / −1 |
 
-The counts include the rule bodies. The CoD copy version has 227 nonblank lines plus two for Node and 201 for private support. The 320-line Haskell program includes its own driver and additional controls. These totals cover different responsibilities. The edit counts show where effort remains, particularly in moving the retry boundary.
+The counts include the rule bodies. Before the ownership change below, the CoD copy version had 227 nonblank lines plus two for Node and 201 for private support. The 320-line Haskell program includes its own driver and additional controls. These totals cover different responsibilities. The edit counts show where effort remains, particularly in moving the retry boundary.
+
+### How does the caller find the prepared rule?
+
+The cap tells a caller what the rule may need. When the procedure that assembled the grammar returns, how does the next caller find that particular rule?
+
+Give the grammar a [named root](https://github.com/e-wrks/cod-lang/blob/54c8d502f4a78e098eeee7af21918889dcfd6cd3/docs/IdiomaticCoD.md#give-a-region-named-entry-points). The [factory](https://github.com/e-wrks/cod-seed/blob/06f5f0a0397a2c815e1d97ccc5c78f0977776f9a/workloads/level-3/parser-authoring/Reader.cod#L103-L122) builds the readers inside `make region g:Grammar` and initializes its required root with `plan = make Plan in g { read = rule }`. Its result is one `own region :Grammar`. The caller needs only the schema to find the plan.
+
+```cod
+region Grammar { ref plan:const Plan }
+```
+
+```cod
+own region grammar:Grammar <- prepare_grammar(65535)
+consume(grammar.plan, source, lines, 32)
+consume(grammar.plan, source, lines, 64)
+```
+
+The factory’s local names have gone out of scope. Each run borrows the same plan and supplies its own session and result storage. The owner can now travel without a second argument telling the recipient where to start. This distinction matters even in RAM. A later process reopening a disk-backed memory region must also be able to find the entry from the schema and the image. Persistence would additionally require validation of the stored selections.
+
+Can the reader still find the right plan when two owners are live? Prepare two grammars with limits 65,535 and 3 before calling either. Use the same diagnostic text, `payload length exceeds limit`, for both. On [a four-byte frame followed by a copy](https://github.com/e-wrks/cod-seed/blob/06f5f0a0397a2c815e1d97ccc5c78f0977776f9a/workloads/level-3/declarative/order.manifest), run the first, the second and the first again with 32-bit scratch and results. The first accepted the frame both times. The second reported the limit at byte 14. All three read the copy at bytes `[21, 46)`. Reusing the most recently built plan for both owners would fail this test.
+
+The numbers 32 and 64 in the two calls to `consume` select the scratch and result widths for the two runs. The [storage comparison][root-cost] varied the grammar’s own width separately. With the default 32-bit grammar, the root grew from a one-byte placeholder to a four-byte reference. The backing still used 328 bytes. An eight-byte root in a 64-bit grammar brought that to 336. All three preparations made 17 reservations for 301 bytes, measured separately from the root. The factory and handoff cost four more nonblank lines (231 total) and 1,232 more bytes of unoptimized executable code at the default width. The four edit sizes above stayed the same.
 
 ## Conclusion
 
@@ -1065,6 +1087,7 @@ In the [cap-qualified grammar](#what-belongs-on-a-grammar-line), the author chos
 
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
+[root-cost]: https://github.com/e-wrks/cod-seed/blob/06f5f0a0397a2c815e1d97ccc5c78f0977776f9a/workloads/level-3/parser-authoring/README.md#boundaries-and-costs
 [qualified-reader]: https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/Reader.cod#L103-L121
 [qualified-replay]: https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/README.md#replay
 [qualified-local]: https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/idioms.py
