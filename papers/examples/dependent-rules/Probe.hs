@@ -50,7 +50,7 @@ main = do
     probe "trailing-rule" readNote (C.pack "note n 1:xy")
     probe "trailing-statement" ("accepted" <$ declaration) (C.pack "note n 1:xy")
 
-    -- A matched control for Rewind.cod. Check the fallback's entry offset
+    -- A matched control for Rejection.cod. Check the fallback's entry offset
     -- as well as the final cursor, since both arms can consume one byte.
     let number = limitedDecimal 3 "count" "too large"
         first = Nothing <$ try number

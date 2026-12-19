@@ -18,7 +18,7 @@ What can independently authored objects do together, and what does the result pr
 
 In `Parsing::action`, the author declares an action under the nominal cap Parsing. The cap sets a ceiling on what the action may ask of its caller. The receiver determines how to invoke it. A `knowhow` implementation supplies the joint operation.
 
-In a small typed model a general sequencing helper preserves the distinction between predicate choice and parser choice. A second experiment exposes a limit of that model. Two implementations preserve the same static guarantee, produce the same failure and leave the same cursor. One still makes an extra call. In a private CoD program the same saved invocation also supported two different operations. Each caller’s public promise fixed its operation during preparation. We ask which guarantees belong in CoD’s action contract and which a library must establish in its implementation. In another private trial one generic helper sequenced ordinary actions and parsers. The parser implementation retained commitment across both binds. The trials use earlier nominal markers or local caps. We propose a further test in which two caps have identical capabilities and only one inherits the operation.
+In a small typed model a general sequencing helper preserves the distinction between predicate choice and parser choice. A second experiment exposes a limit of that model. Two implementations preserve the same static guarantee, produce the same failure and leave the same cursor. One still makes an extra call. In a private CoD program the same saved invocation also supported two different operations. Each caller’s public promise fixed its operation during preparation. We ask which guarantees belong in CoD’s action contract and which a library must establish in its implementation. In another private trial one generic helper sequenced ordinary actions and parsers. That trial tracked consumption across both binds. The revised model restores the cursor on ordinary rejection from either arm. The trials use earlier nominal markers or local caps. We propose a further test in which two caps have identical capabilities and only one inherits the operation.
 
 ## The extra letter
 
@@ -240,7 +240,7 @@ The division of labor is useful. Code can use a fixed composition policy while t
 The [companion program](examples/OsOP.hs) uses Haskell to test the rule for the second operator. It gives a gate and a token reader the **same underlying `IO Bool` computation**. A type parameter k records the policy at the boundary. The result of the model operator keeps k and the normal result a. Its type drops both input receiver types.
 
 ```haskell
-newtype Action k a = Action { invoke :: IO a }
+newtype Action k a = Action { body :: ReaderT (IORef Int) IO a }
     deriving (Functor, Applicative, Monad)
 
 class Presents r k a | r -> k a where
@@ -269,7 +269,7 @@ twice p k h = p >>= k >>= h
 
 With m fixed to `Action Parser`, the result still belongs to `Action Parser`. With m fixed to `Action Predicate`, it stays in that family. The helper never asks for choice. Its caller can choose again because the type of the result retains m. Replacing m in the result by an ordinary computation with the same answer would lose that guarantee.
 
-The ordinary case uses `Action Ordinary`. All three families share the underlying `IO` sequencing implementation in this model. The types admit parser choice at every result type and predicate choice at Boolean alone.
+The ordinary case uses `Action Ordinary`. All three families share the same sequencing implementation. Each invocation supplies one fresh cursor through `ReaderT`. The gate and token use `liftIO` to run the same leaf. The types admit parser choice at every result type and predicate choice at Boolean alone.
 
 Haskell quantifies over the type constructor `m`. In CoD’s [proposed library requirement](https://github.com/e-wrks/cod-lang/blob/36327087bbf7e06e0df9d0ee8608ad3e478e162b/spec/libraries/Monad.md#proposed-capabilities-for-composition), `cap M` ranges over nominal caps. The method of `Monad[M]` binds the result types. Both inputs and the resulting action stay under M. A later choice needs its own evidence.
 
@@ -302,7 +302,7 @@ For a negative control, append one extra line to the body of `main`, substitutin
 * `start <|> start` lacked predicate or parser choice for `Action Ordinary Bool`. The mapped parser retained its policy, but `mapped <|> Token c` failed because the new result is an integer.
 * `(fromEnum <$> gates) <|> (fromEnum <$> gates)` failed because the two integer results no longer support predicate choice. Retaining the family through a transformation does not grant every operation at the new type.
 
-The first nine checks exercise normal completion and retryable rejection. The representation permits explicit rewrapping. These observations concern the tested calls and the evidence the type checker can recover. The remaining five checks deliberately challenge the assumption that every rejection permits retry.
+The first nine checks exercise normal completion and retryable rejection. The representation permits explicit rewrapping. These observations concern the tested calls and the evidence the type checker can recover. The next six checks distinguish retry at the entry checkpoint from retry at the failed cursor.
 
 ### When the right type makes the wrong call
 
@@ -310,17 +310,16 @@ Keep `twice` and its type unchanged. On `ab`, read `a`, then expect `r`. The fal
 
 | Input | Boundary | Answer | Cursor | Visits |
 | --- | --- | --- | ---: | --- |
-| `ar` | Check consumption | `r` | 2 | (10,0), (20,1) |
-| `bb` | Check consumption | Failure | 0 | (10,0), (30,0) |
-| `ab` | Check consumption | Failure | 1 | (10,0), (20,1) |
-| `ab` | Retry every rejection | Failure | 1 | (10,0), (20,1), **(30,1)** |
-| `ab` | Restore the whole left operand on rejection | `a` | 1 | (10,0), (20,1), (30,0) |
+| `ar` | Default choice | `r` | 2 | (10,0), (20,1) |
+| `bb` | Default choice | Failure | 0 | (10,0), (30,0) |
+| `ab` | Historical consumption rule | Failure | 1 | (10,0), (20,1) |
+| `ab` | Retry without restoration | Failure | 1 | (10,0), (20,1), **(30,1)** |
+| `ab` | Default choice | `a` | 1 | (10,0), (20,1), (30,0) |
+| `ax` | Default choice, require z after the fallback a | Failure | 0 | (10,0), (20,1), (30,0), (40,1) |
 
-The fourth row is the original `Policy Parser` instance used beyond its empty-input assumption. The result correctly retained the family through both binds. Then the choice tried another parser at byte 1, even though the left operand had consumed `a`. The fallback found `b` and failed there. Checking only the final result and cursor would miss the error. The fallback had already left an observable marker.
+All three computations on `ab` preserve the family through both binds. The last one enters the fallback at 0 and reads the expected a. The other two leave the same cursor after failure, yet one has made an extra call. In the final test the right arm itself consumes before rejecting. The caller gets its original cursor back even after the last arm. The [Megaparsec comparison](EffectfulLambda.md#the-family-survives-does-commitment) needs `try` on the left to obtain the successful retry.
 
-The third row checks the entry position before permitting retry. The last row rewinds the entire left computation explicitly. These two rows and the successful `ar` case agree with the [Megaparsec observations](https://github.com/e-wrks/cod-effects/blob/ead65ed/papers/EffectfulLambda.md#the-family-survives-does-commitment). The `bb` case guards against a trivial implementation that always skips the fallback. The test suite asserts the extra visit in the fourth row to keep the counterexample reproducible.
-
-An operation contract that means only “the expression type-checks again” misses this error. One possibility is to specify commitment as an obligation of the choice implementation. Another is to require the sequencing operation to communicate an explicit outcome to its enclosing choice. The cursor suffices for this forward-only fragment. Nested rewinds, hints, exceptions and cleanup need independent tests. This model establishes no native CoD representation, lifetime or allocation result.
+The [choice rule](https://github.com/e-wrks/cod-lang/blob/0d5c019547da692303443c3df606b473fae533f3/spec/libraries/Parser.md#backtracking-at-choice) belongs to the operation. The tiny model restores just its cursor. A real parser must also restore the visible grammar and publication state, keep error evidence and respect checked departures and cleanup.
 
 Even the visits can agree while the next caller sees a difference. On input `z`, let two parsers expect `x` and `w`, then let a third succeed with zero. Require `y` after the choice. In a [private CoD comparison](https://github.com/e-wrks/cod-seed/tree/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits#the-next-token), all three parsers ran once and the cursor stayed at 0. Without a label the next failure expected `x`, `w` and `y`. An empty label around the last two parsers hid only `w`. Around the whole choice it hid both earlier expectations. The joint operation has to preserve which participant can still contribute a hint. The [inner label](https://github.com/e-wrks/cod-seed/blob/cc0b75692084bdeae59f0f1b138e40faa5c742b5/workloads/level-3/choice-exits/Label.inc#L7-L15) required rebuilding a pair on entry. These runs covered nonthrowing inputs. [Effectful Lambda](EffectfulLambda.md#what-remains-to-do-after-a-successful-child) examines checked exits and the cost of retiring a participant too early.
 

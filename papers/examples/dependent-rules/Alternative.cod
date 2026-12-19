@@ -1,22 +1,20 @@
 using "pcl" {
     Diagnostic, ParseOutcome, ParseRun, ParseSession, SourceBytes,
-    attempt, decimal_then, end_of_input, fresh_run, match_chunk, ordered_choice, read_bounded_decimal, succeed,
+    decimal_then, end_of_input, fresh_run, match_chunk, ordered_choice, read_bounded_decimal, succeed,
 };
 using symbol "std:io" @print;
 
 # Try a small limit first. On overflow the caller can try another policy.
 proc smaller(ref run:ParseSession in P, source:const SourceBytes in S, issue:Diagnostic in P)
-    -> void where {owner P, const owner S} {
+    -> void where [owner P, const owner S] {
     val size <- 0:UInt64;
-    attempt(() => {{
-        read_bounded_decimal(run, source, issue, size, 3:UInt64, "count", "small"):void
-    }}, run)
+    read_bounded_decimal(run, source, issue, size, 3:UInt64, "count", "small"):void
 }
 
 enum Entry:UInt8 { Direct, EmptyChunk, Fresh }
 
 proc larger(ref run:ParseSession in P, source:const SourceBytes in S, issue:Diagnostic in P,
-    entry:Entry) -> void where {owner P, const owner S} {
+    entry:Entry) -> void where [owner P, const owner S] {
     assert run.state.offset == 0:UInt64;
     case entry of {
         Direct -> {};
@@ -45,12 +43,8 @@ proc check(alternative:bool, entry:Entry) -> UInt64 {
             run, issue);
         assert entered
     } else { larger(run, input, issue, entry) };
-    if (run.outcome == (ConsumedSuccess:ParseOutcome)) {
-        assert run.state.offset == 1:UInt64;
-        return 1:UInt64
-    };
-    assert run.outcome == (EmptyFailure:ParseOutcome) && run.state.offset == 0:UInt64;
-    return 0:UInt64
+    assert run.outcome == (ConsumedSuccess:ParseOutcome)
+    return run.state.offset
 }
 
 behave @print(check(false, Direct:Entry));

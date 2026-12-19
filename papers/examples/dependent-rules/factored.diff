@@ -4,13 +4,13 @@
 -using "./Number.cod" number;
  using "pcl" {
      Diagnostic, ParseSession, SourceBytes, SourceLines,
--    attempt, continue_with, expect_chunk, label, line_bytes_after,
-+    attempt, continue_with, decimal_then, expect_chunk, label, line_bytes_after,
+-    continue_with, expect_chunk, label, line_bytes_after,
++    continue_with, decimal_then, expect_chunk, label, line_bytes_after,
  };
  using "./ManifestTokens.cod" { ByteSpan, read_frame_name, read_keyword_name, skip_manifest_space, take_manifest_space };
 
 @@ -19,13 +18,11 @@
-     -> bool where {const owner S, owner P, const owner N, const owner L, const owner M, const owner T} {
+     -> bool where [const owner S, owner P, const owner N, const owner L, const owner M, const owner T] {
      val start <- run.state.offset;
      head(result.name);
 -    if (!continue_with(() => {{

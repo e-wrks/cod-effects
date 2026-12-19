@@ -75,7 +75,7 @@ Save the block as `Prefix.hs` and run `ghc -O2 -Wall -Werror -package megaparsec
 
 The shared `char 'a'` commits the failed sequence. `try` makes fallback possible again while preserving the deeper error. A specialized matcher can inspect the first byte once if it also reconstructs the original failure class, anchored span and alternatives. Restoring only the cursor loses information. The example uses ASCII, so its character and byte offsets coincide.
 
-The [Megaparsec protocol][protocol] distinguishes consumed success, consumed failure, empty success and empty failure. Only the last permits another branch of an [ordered choice][choice]. Compare the chosen outcome, returned value or structured error, successor state, hints, delayed diagnostics and published roots. Observe semantic actions and cleanup where the grammar exposes them. For example, rewinding input cannot undo an earlier external write.
+The [Megaparsec protocol][protocol] distinguishes consumed success, consumed failure, empty success and empty failure. Only the last permits another branch of a Megaparsec [ordered choice][choice]. The timings here cover that earlier policy. The [new pcl choice](https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7868323643) retries either kind of rejection. Repeated reads of a common prefix and checkpoint costs need fresh measurement before reusing these figures. Compare the chosen outcome, returned value or structured error, successor state, hints, delayed diagnostics and published roots. Observe semantic actions and cleanup where the grammar exposes them. For example, rewinding input cannot undo an earlier external write.
 
 ## Replaying the three grammars
 

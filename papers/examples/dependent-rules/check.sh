@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Supply a local cod-seed repository containing the round-two revision.
+# Supply a built cod-seed repository with the parser-backtracking stage and round-two history.
 set -euo pipefail
 repo=$(realpath "${1:?usage: check.sh /path/to/cod-seed [path/to/cod-booter]}")
 if [[ $# -ge 2 ]]; then booter=$(realpath "$2"); fi
@@ -20,23 +20,9 @@ diff -u "$here/probe.expected" "$stage/observed"
 echo "Dependent rule observations matched"
 
 if [[ $# -ge 2 ]]; then
-    # Isolate the public API under test from later edits to the live SDK.
-    trial=ae03dd3819535086a71cdb45dd2d9ca8314c6a54
-    mkdir "$stage/bin" "$stage/lib"
-    git -C "$repo" archive "$trial" booter/library | tar -xC "$stage"
-    cp "$booter" "$stage/bin/cod-booter"
-    ln -s "$stage/booter/library" "$stage/lib/cod"
-    ln -s "$(dirname "$booter")/clang" "$stage/bin/clang"
-    ln -s "$(dirname "$booter")/../lib/libcod-runtime.a" "$stage/lib/libcod-runtime.a"
-    booter=$stage/bin/cod-booter
-    "$booter" --check-declarations "$here/Rewind.cod"
-    "$booter" --run "$here/Rewind.cod" > "$stage/rewind"
-    diff -u <(printf '%s\n' 99 0 1 1) "$stage/rewind"
-    echo "CoD exit and rewind observations matched"
-
-    # This comparison exercises the fresh alternative at ae03dd3.
-    "$booter" --check-declarations "$here/Alternative.cod"
-    "$booter" --run "$here/Alternative.cod" > "$stage/alternative"
-    diff -u <(printf '%s\n' 1 0 1 1) "$stage/alternative"
-    echo "CoD alternative entry observations matched"
+    bash "$here/../check-choice.sh" "$repo" "$booter" "$here/Rejection.cod" > "$stage/rejection"
+    diff -u <(printf '%s\n' 99 1 1) "$stage/rejection"
+    bash "$here/../check-choice.sh" "$repo" "$booter" "$here/Alternative.cod" > "$stage/alternative"
+    diff -u <(printf '%s\n' 1 1 1 1) "$stage/alternative"
+    echo "CoD rejection and fresh entry matched"
 fi
