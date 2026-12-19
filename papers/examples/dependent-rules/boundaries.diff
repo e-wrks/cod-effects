@@ -29,7 +29,7 @@
 +}
 +
  proc faulty(ref run:ParseSession in P, issue:Diagnostic in P, source:const SourceBytes in S, fail:bool)
-     -> void where {owner P, const owner S} {
+     -> void where [owner P, const owner S] {
      defer { behave @print(31:UInt64) };
 -    if (fail) { assert !fail };
 +    defer { assert !fail };
