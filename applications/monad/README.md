@@ -22,13 +22,19 @@ The [library client](shipment.cod) exercises the imported operators. The [explic
 
 ## Mapping an issued report
 
+The [working language](https://github.com/e-wrks/cod-lang/blob/41c8d110110545d5249bcfb7a1254708a13b9a63/spec/Calls.md#owned-callables) lets one declaration serve direct lookup and storage in a plan. With both operations declared as plain `functor`, the desk can write
+
 ```cod
+val shelf <- shelf_for_batch(filing_batch(id))
 action shelved = (shelf_for_batch · filing_batch) · reporting
+action ready = shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch
 ```
 
-The two bound functions compose right to left. The outer composition passes the `BookingOutcome` to `reporting`, which issues one report under the current bindings. It then maps that ReportId to its shelf. Construction retains the two callable selections. The caller runs them by invoking `shelved(outcome)`.
+The direct call needs no desk allocation. The composition borrows the reporting receiver and prepares the two function receivers in its owner. Calling `shelved(outcome)` issues one report. The ready action needs no argument. A failed quotation skips both conversions. Report 171080 goes to batch 171 and shelf 17.
 
-For a ready niladic action, `shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch` maps the ID returned by the shipment. If quotation fails, booking, reporting and mapping are skipped. Looking up a previously issued ID uses the direct call `shelf_for_batch(filing_batch(id))`. Report 171080 maps to batch 171 and shelf 17. [Shipment source](shipping.cod) · [Filing rules](audit.cod) · [Monad specification](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md)
+**Running the installed compiler.** [shipping.cod](shipping.cod) uses two explicit data receivers over the [direct functions](audit.cod). It uses `·` for the unary path. On the niladic path the installed checker rejects `ready <&> batch` with code 2 for the explicit BatchOfReport receiver. We use `ready >>= batch` and then `filed >>= shelf` in this control. Both functions are total, add no effects and consume just the previous result. Bind has a broader input contract. This comparison cannot verify function-only admission, singleton sharing or the cost of the new declaration.
+
+The [earlier mapper](https://github.com/e-wrks/cod-effects/blob/04c59ef01464327396affe5c037ba900ab8b0217/applications/monad/shipping.cod#L80-L103) uses the retired family markers. To compare the two versions, run the commands below at that revision and at the current revision. The shipment and explicit comparator produced byte-identical output across revisions, 31 and 134 lines respectively.
 
 ## What can you substitute?
 

@@ -95,17 +95,19 @@ Ordinary owner acquisition, current Reuser behavior and construction failures re
 
 ## Functor and the mapped receiver type
 
+The expressions below use the [working language](https://github.com/e-wrks/cod-lang/blob/41c8d110110545d5249bcfb7a1254708a13b9a63/spec/Calls.md#owned-callables) with `filing_batch` and `shelf_for_batch` declared as plain `functor`. This keyword describes the CoD declaration. The mathematical Functor below concerns the whole family being mapped. See the [installed comparison](README.md#mapping-an-issued-report) for the explicit receivers and two binds used by the runnable program.
+
 In the example vocabulary `g · f` is ordinary unary function composition. If `f : A → B` and `g : B → C`, then `g · f : A → C` and `(g · f)(x)` computes `g(f(x))`. The archive composes `filing_batch · reporting` when the caller still has to supply a booking outcome. Its action view has the following signature.
 
 ```cod
 action filed:[BookingOutcome -> FilingBatch] from (@report_base, @print) in O
 ```
 
-For a ready shipment the desk writes `shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch`. Calling the resulting action obtains one report ID, converts it to a batch and then to a shelf. Looking up an existing ID calls `shelf_for_batch(filing_batch(id))` directly. [Shipment source](shipping.cod) · [Operation families](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md#operation-families)
+For a ready shipment the desk writes `shipment(request, limit, report) <&> filing_batch <&> shelf_for_batch`. Calling the resulting action obtains one report ID, converts it to a batch and then to a shelf. Looking up an existing ID calls `shelf_for_batch(filing_batch(id))` directly. [Earlier mapping client](https://github.com/e-wrks/cod-effects/blob/04c59ef01464327396affe5c037ba900ab8b0217/applications/monad/shipping.cod#L80-L103) · [Operation families](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/libraries/Monad.md#operation-families)
 
 In Haskell, `(<$>)` is the infix spelling of `fmap`. Given a function from A to B, it takes an `F A` to an `F B` for the **same F**. A CoD callable ADT is an individual receiver. The Haskell sense of “functor” applies here to the family of computations obtained by **varying their normal result type**. For this action interpretation, fix the actual owner O, the empty argument list, and the invocation contract for effects and failures. Vary the result. This requires no user-visible uppercase `Action` type. [Haskell Data.Functor](https://downloads.haskell.org/ghc/8.8.2-rc1/docs/html/libraries/base-4.13.0.0/Data-Functor.html)
 
-The archive's ordinary function `filing_batch` maps a `ReportId` to the `FilingBatch` containing it. It takes no dynamic input and adds no checked failure. The same function serves two call shapes in [shipping.cod](shipping.cod).
+The archive operation `filing_batch` maps a `ReportId` to the `FilingBatch` containing it. It takes no dynamic input and adds no checked failure. The same invocation contract serves two call shapes.
 
 | Expression | Source receiver accepts | Normal result when the mapped receiver is called | Invocation requirements retained |
 | --- | --- | --- | --- |
