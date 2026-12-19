@@ -1,10 +1,10 @@
 # What a Grammar Author Has to Write
 
-Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse) · [Declarative choice](#what-controls-the-order-of-alternatives) · [Nested choice](#when-does-a-group-have-its-own-diagnostic)
+Working paper · [Authoring evaluation, round two][issue] · [Programs and fixtures][files] · [Complete source comparison][review] · [Assessment](#where-the-authoring-work-remains) · [Passing a value](#passing-a-parsed-value-to-the-next-rule) · [Reusing a rule](#one-rule-in-three-positions) · [Scoped rejection](#when-the-library-handles-rejection) · [Borrowed context](#passing-a-record-or-installing-it) · [Sharing across grammars](#what-a-second-grammar-can-reuse) · [Declarative choice](#what-controls-the-order-of-alternatives) · [Nested choice](#when-does-a-group-have-its-own-diagnostic) · [Cap-qualified actions](#what-belongs-on-a-grammar-line)
 
 ## Abstract
 
-How much of a state-dependent grammar can a CoD author change in one place? We compared complete edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding an operator declaration form. In CoD, borrowing lexical slots removed 40 context arguments from two productions, although the complete edit grew once we counted the adapters and runner. Five rules can now share one executable expression. Reordering them takes one line in both languages. A separate experiment shows that a scoped exit can prevent a failed parse from reaching a user mapper. The remaining difficulty is composition of diagnostics. Grouping the Boolean actions on the right still merges errors on the left when all rules share a checkpoint. Giving the nested choice a separate boundary recovers the expected error.
+How much of a state-dependent grammar can a CoD author change in one place? We compared complete edits with Megaparsec 9.8.3. Both readers matched 34 statements before and after adding an operator declaration form. In CoD, borrowing lexical slots removed 40 context arguments from two productions, although the complete edit grew once we counted the adapters and runner. Five rules can now share one executable expression. Reordering them takes one line in both languages. A separate experiment shows that a scoped exit can prevent a failed parse from reaching a user mapper. A shared checkpoint can erase the effect of grouping on diagnostics. Giving the nested choice a separate boundary recovers the expected error. In a later private grammar using `Parsing::action`, adding the copy rule matched the reference edit size. Changing where retry begins still required a larger edit.
 
 ## A declaration changes the next expression
 
@@ -1022,6 +1022,33 @@ The [configured addition][comp-copy] includes six lines for the production, four
 
 To repeat the grouping experiment, run `bash papers/examples/ParserGrouping.sh ../cod-seed` with the checked booter at [0394eb6][composition] and Megaparsec 9.8.3. The [replay instructions][comp-replay] cover the three readers, application edits, failure observers and prior controls.
 
+## What belongs on a grammar line?
+
+In `frame message [0]:`, zero is a successful length. The next reader must still consume the colon. The author needs to say which reader gets the length and which readers can use the parser’s effects. How much else must the author repeat?
+
+```cod
+Parsing::action frameLength = make InlineFrame(limit) in g
+Parsing::action payload = make Body(false) in g
+Parsing::action isEmpty = make Empty in g {}
+action countedFrame = frameLength >>= payload
+action frame = countedFrame <&> isEmpty
+```
+
+The [declaration rule](https://github.com/e-wrks/cod-lang/blob/279ff88770d1f024cc24bb53030a2b83d75bb072/spec/Source.md#cap-qualified-local-actions) lets the author choose Parsing independently of arity. The length reader takes no argument. The body reader accepts that length. The final mapper tests the delivered size. Repeating their signatures at construction would repeat facts already available from the three receivers. The last two lines inherit their contracts from the operations. [OsOP & COP](OsOP.md#what-a-binding-commits-to) explains why a shared cap alone cannot supply those operations.
+
+The [private grammar][qualified-reader] makes eight such choices for its leaves and one for the plan that returns the parsed record. Five compositions need only `action`. The implementation still represents Parsing with a nominal marker and infers the session requirements. A [separate local test][qualified-local] uses a real cap. That test can distinguish two caps with identical effect symbols. The grammar result measures what the author writes with the private library. It leaves the exported parser cap open.
+
+In the [replay][qualified-replay], 864 observations across eight versions, six inputs and two regional pointer widths matched Megaparsec 9.8.3. Each comparison covers the reported spans and category on success or the offset and diagnostic items on failure. On the malformed line `frame dispatch ?`, grouping determines whether the diagnostic at byte 15 retains just `=` or both `=` and `[`. Both runs recover and parse the copy on the next line. A comparison of successful payloads alone would miss the difference.
+
+| Edit to the complete program | CoD | Megaparsec |
+| --- | ---: | ---: |
+| Add copy | +8 / −1 | +8 / −1 |
+| Move copy after route | +1 / −1 | +1 / −1 |
+| Retry the whole reference arm | +6 / −3 | +1 / −1 |
+| Lower the maximum and update the diagnostic | +2 / −2 | +1 / −1 |
+
+The counts include the rule bodies. The CoD copy version has 227 nonblank lines plus two for Node and 201 for private support. The 320-line Haskell program includes its own driver and additional controls. These totals cover different responsibilities. The edit counts show where effort remains, particularly in moving the retry boundary.
+
 ## Conclusion
 
 Changing an operator’s associativity or renaming a shared label required a local edit in both grammars. Adding an alternative also changed the CoD adapters. The library can own decisions that require knowledge of the pending expression, such as the two sites of a precedence conflict. That change eliminated a whole search from the grammar.
@@ -1034,8 +1061,13 @@ The [scoped rejection trial](#when-the-library-handles-rejection) lets a product
 
 [Runtime actions](#when-does-a-group-have-its-own-diagnostic) gave the grammar one executable order. The independent mapper trial preserved successful zero and skipped both failures. The grouping experiment identifies a limit on reuse. A named pair still shares the surrounding failure history unless its caller supplies a choice boundary. A public parser API needs to explain who owns that boundary, and how a rule can be reused without moving the responsibility into each application. These are intermediate results.
 
+In the [cap-qualified grammar](#what-belongs-on-a-grammar-line), the author chose the parser family at each leaf and wrote the five compositions without repeating it. Adding and moving a rule matched the reference edit sizes. Moving the retry boundary still took more work. The public library and final author assessment remain open.
+
 [Round one][resources] records the resource evidence. Authoring is the primary question in [round two][issue]. The LLVM optimization comparison remains deferred until `cfe` can build the matched workloads.
 
+[qualified-reader]: https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/Reader.cod#L103-L121
+[qualified-replay]: https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/README.md#replay
+[qualified-local]: https://github.com/e-wrks/cod-seed/blob/ef2390bc6f519462031a0087fc1fc20276aab055/workloads/level-3/parser-authoring/idioms.py
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
 [files]: examples/grammar-authoring/
 [reference]: https://github.com/e-wrks/cod-seed/blob/d1b01a664b1e607550512e3cf616690217733445/workloads/level-3/fixity-expressions/Reference.hs#L150-L161
