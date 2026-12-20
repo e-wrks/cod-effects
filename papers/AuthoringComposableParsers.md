@@ -4,7 +4,7 @@ Working paper · [Authoring question][issue] · [Run the two CoD readers][review
 
 ## Abstract
 
-Can an author change a grammar locally while preserving the meaning of a successful parse and the usefulness of the next error? Two CoD readers test different dependencies. A frame declares how many bytes to read next. An operator declaration changes how the rest of a file parses. In the first reader the author can exchange two rules with a common prefix in one line. In the second, a rejected declaration must disappear before the next statement. A change to a size limit exposed a diagnostic that still quoted the old bound. A four-line counterexample shows how a permissive alternative hides a payload error after the length reader has returned. Calling `cut()` at the opening bracket preserves that error across the bind. An inner recovery can handle a different failure without committing the enclosing rule.
+Can an author change a grammar locally while preserving the meaning of a successful parse and the usefulness of the next error? Two CoD readers test different dependencies. A frame declares how many bytes to read next. An operator declaration changes how the rest of a file parses. In the first reader the author can exchange two rules with a common prefix in one line. In the second, a rejected declaration must disappear before the next statement. A change to a size limit exposed a diagnostic that still quoted the old bound. A call with two missing arguments tests whether a grammar can preserve both positions, report both errors and still read the next statement. A four-line counterexample shows how a permissive alternative hides a payload error after the length reader has returned. Calling `cut()` at the opening bracket preserves that error across the bind. An inner recovery can handle a different failure without committing the enclosing rule.
 
 For the short review, start from a [built cod-seed checkout][review] and run
 
@@ -28,32 +28,35 @@ copy spare from first
 route go -> first
 ```
 
-Each leaf names the parser interpretation explicitly. The two constructors below carry a size limit and a choice of payload policy. The compositions infer their invocation signatures.
+The grammar extends the library's Parsing cap with the application’s current draft. The three configured receivers store a bound or a choice of payload policy. Four stateless rules can be used directly by name. In the [regular reader][manifest], the author writes the following part of the grammar factory.
 
 ```cod
-Parsing::action frameLength = make InlineFrame(limit) in g
-Parsing::action payload = make Body(false) in g
-Parsing::action isEmpty = make Empty in g {}
+Manifest::action frameLength = make InlineFrame(limit) in g
+Manifest::action message = make Body(true) in g
+Manifest::action payload = make Body(false) in g
+action note = (readNote >>= message) <&> isEmpty
 action frame = (frameLength >>= payload) <&> isEmpty
-action rule = note <|> frame <|> reference <|> copy <|> route
+action rule = note <|> frame <|> readReference <|> readCopy <|> readRoute
 ```
+
+The reader selects `>>=`, `<&>` and `<|>` from [one bundled entry][monad]. Manifest inherits the [parser implementations][rules]. The ordinary mapper `functor isEmpty(size:UInt64) -> bool` tests for zero. The [same false receiver][false] shows why choosing an operation by the result type alone would fail. In `either(no, yes)`, false enters the second operand. In parser choice a successful false leaves the next rule idle. Only ordinary rejection retries.
 
 The bind supplies the length to the payload reader. The mapper tests the delivered size. A length of zero still reaches the body. A nonempty payload yields false from the mapper and still wins the choice. A rejected length skips the payload reader. A rejected payload skips the mapper. The line must finish before a candidate becomes a published node.
 
 | Author’s task | What to inspect |
 | --- | --- |
 | Swap frame and reference | With the limit held fixed, both first lines still succeed. The [order expression][swap] is the only edit. |
-| Add copy | Reuse reference construction. A new spelling still needs a named rule, a receiver and a position in the choice. |
+| Add copy | Add a stateless rule and give it a position in the choice. The plan supplies placement. |
 | Lower the frame limit to three | Change the factory argument once. Check the failure at 14 and the limit printed there. |
 | Keep reading after a short body | The third line lacks a byte at 60. The next frame succeeds at 61 with an empty payload. |
 | Count bytes in a UTF-8 payload | The note’s one character occupies three bytes. Check the byte span against the original source. |
 | Reuse the grammar | Return one owner with a named `plan` root. Each run borrows the plan with fresh scratch and output. Inspect the result after closing scratch. |
 
-The final column combines reference-first order with the smaller limit. The alias still succeeds. The short body now fails earlier at its length, byte 56. The [separate order check][driver] keeps the original limit so that either change can be judged independently.
+The final column combines reference-first order with the smaller limit. The alias still succeeds. The short body now fails earlier at its length, byte 56. To check the changes independently, apply [the order edit][swap] alone before editing the bound. With the original limit all seven rows still matched at both owner widths.
 
-Adding copy [adds eight lines and removes one][driver]. Reversing the operands takes a single edit. [Lowering the limit][limit] also changes one line. The rule definitions, imports, names and factory occupy the first 78 nonblank lines. The complete reader takes 229, plus two for Node and 217 for the private boundary and composition support above the shared primitives. This last cost matters when moving from a demonstration to a reusable library.
+[Adding copy][copy] adds six nonblank lines and removes one. Reversing the two frame alternatives replaces one line, as does [lowering the limit][limit]. No arm needs an explicit rewind. The closing bracket label takes one line, `described("closing payload bracket") {{ lexeme("]") }}`, with no application adapter. The rule definitions, imports and factory occupy 69 nonblank lines. The complete reader including its file driver and trace takes 201, plus two for [Node][node]. These counts exclude the shared library. The [regular checks][driver] record the library work and the limits of the tested implementations.
 
-The [result type][node] stores spans. Their contents still need the source revision. The [reader boundary][boundary] supplies the live context, drives rejection and handles cleanup. The author supplies the rule bodies, root, draft, result delivery and line policy. This private implementation uses a nominal marker for Parsing. It does not establish general support for exporting a parser cap.
+The grammar owns one plan. Each run supplies its own source, scratch and output. The action returns a Boolean. An ordinary procedure checks `end_line()`, completes the extent and publishes all three spans in one `root <- scratch` transfer. The earlier successful copy retains its six offsets after a second line overwrites both draft names and fails at byte 36. After scratch closes, the caller can still read the source and node through the [delivered result][delivery].
 
 ### How many times does the author write a limit?
 
@@ -65,11 +68,11 @@ val n <- byte_count(self.maximum, "payload length")
 
 Here the limit controls both the check and its diagnostic. The frame reader needs only the label. The note reader spells `byte_count(3, "note length", "note")` because it wants `note length` when digits are missing and `note exceeds 3 bytes` on overflow. The [small control][byte-control] checks the message bytes, including the singular unit, and the value in the caller's result slot after failure.
 
-**What did that save?** The author can change the factory argument without leaving an obsolete number in the diagnostic. The [private library][costs] adds 12 lines at the boundary and 38 net in the byte reader. It writes the number into a single local builder only on overflow. On `frame a [65536]:` with a limit of 65,535, the message cost ten extra allocation requests totaling 341 bytes over the literal version. Chained concatenation added sixteen requests totaling 557 bytes. These figures include buffer growth. The generated reader added 12,288 bytes of object text. The grammar's storage requirements stayed the same.
+**What did that save?** The author can change the factory argument without leaving an obsolete number in the diagnostic. In the [earlier private comparison][costs], the library added 12 lines at the boundary and 38 net in the byte reader. That version wrote the number into a single local builder only on overflow. On `frame a [65536]:` with a limit of 65,535, the earlier message cost ten extra allocation requests totaling 341 bytes over the literal version. Chained concatenation added sixteen requests totaling 557 bytes. These figures include buffer growth. The generated reader added 12,288 bytes of object text. The grammar's storage requirements stayed the same.
 
 ## A declaration changes the next expression
 
-The [operator reader][operators] tests a dependence that a single bind cannot settle. Each file starts with a fresh vocabulary. Follow the [damaged input][damage] in order.
+The [operator reader][operators] tests a dependence that a single bind cannot settle. It uses `lexeme(initial, following, "term")` for a name and `lexeme(symbol, "operator")` for an operator declaration. Its symbol predicate adds `?` to the CoD operator alphabet. In the [Unicode input][unicode], the declaration and subsequent use must agree on the entire spelling and retain byte offsets. Each file starts with a fresh vocabulary. Follow the [damaged input][damage] in order.
 
 ```text
 infixl 6 (+)
@@ -111,7 +114,7 @@ Keeping only the farthest error lost `m` in the second row for the left grouping
 
 ## When should retry stop?
 
-Consider a file that also allows arbitrary text. In the [four-line reader][four], raw accepts any line and returns zero. The frame rule must decide when a typo deserves a diagnostic instead. These lines have no final newline.
+Consider a file that also allows arbitrary text. In the earlier [four-line reader][four], raw accepts any line and returns zero. The frame rule must decide when a typo deserves a diagnostic instead. These lines have no final newline.
 
 ```text
 frame a [x]:x
@@ -152,12 +155,12 @@ The [placement controls][placements] explain the two distinct mistakes. Committi
 
 ```cod
 export proc cut() -> void {
-    var cuts -> @active.run.cuts
+    var cuts -> Parsing::@active.run.cuts
     cuts <-:+ 1
 }
 ```
 
-The [earlier compiler][annotations] needed `val var` and either a numeric default or a typed literal. The [private checks][inference] remove those annotations independently and still reject a read-only destination. If ordinary resolution selects a user-defined addition, this private compiler [stops at the update][arithmetic]. The grammar needs no callback or recovery target at the call. The existing private driver still supplies an outer `@reject` that must stay idle. The lower-level tests that construct their own sessions initialize the additional word. Grammar authors using `fresh_run` skip that step.
+The [earlier compiler][annotations] needed `val var` and either a numeric default or a typed literal. The [regular compiler][arithmetic] infers both and checks the selected arithmetic before writing. A read-only destination fails. The grammar needs no callback or recovery target at the call. The [regular bind test][crossing] follows a cut through a zero-valued handoff and a retry inside the continuation. The caller retains its old result on committed rejection.
 
 **Can recovery itself be speculative?** On `[x]?`, an [inner rule][nested] cuts after `[`, registers the missing digit at 1 and recovers through `]`. The outer rule expects `!` at 3. With a fresh commitment scope for the inner item, outer fallback can start at 0, discard the provisional diagnostic and succeed at 4. A deliberate cut in the outer rule preserves the failure at 3 and the inner diagnostic. Both scopes use the same session and procedure. Letting the [inner count leak][isolation] lost the first behavior.
 
@@ -171,7 +174,16 @@ The [JSON array example][json] adds a subtler question. On `[1,]`, a separated l
 
 ## Reproducing the comparison
 
-Start with the [CoD-only review][review]. For the permissive sibling and nested recovery, use the [focused replay][replay] in the same cod-seed checkout. The earlier [block experiment][block] used a different third line to test a missing closing bracket. The [current input][four] puts the error after the handoff. Keeping the executable controls with the library lets the paper and the regression suite use the same source.
+Use the [regular checkout][review] at `6658e55` with its matching build. The short review runs both grammars against the bundled library. The additional checks exercise the stored plan, expression recovery, progress and the checkpoints. Mutations of a provider for negative tests use disposable copies.
+
+```sh
+bash workloads/pcl.sh build
+python3 -B workloads/level-3/parser-authoring/regular.py build
+bash workloads/level-3/operator-declarations/missing/check.sh build
+bash workloads/level-3/parser-backtracking/check.sh build
+```
+
+The [permissive sibling and nested recovery controls][replay] used an earlier private build. Keep the measurements with that revision. The [block experiment][block] put the third error at the closing bracket. The [four-line control][four] put it after the handoff.
 
 Run the optional Rust check from this paper repository using a temporary package. The reported run used rustc 1.85.1 directly with winnow 1.0.5. It has no role in building the CoD readers.
 
@@ -183,36 +195,46 @@ cp papers/examples/Cut.rs "$work/placement/src/main.rs"
 rm -r -- "$work"
 ```
 
-For the full comparisons see [the stored grammar][driver], [operator checkpoints][rollback], [grouping](examples/ParserGrouping.sh), [scoped rejection and decimal entry](examples/dependent-rules/check.sh) and [cleanup](examples/dependent-rules/boundaries.sh). The [earlier paper][archive] preserves the intermediate designs, edit counts and replay instructions at their original revisions.
+For current measurements see [the stored grammar][driver] and [operator checkpoints][rollback]. Earlier experiments cover [grouping](examples/ParserGrouping.sh), [scoped rejection and decimal entry](examples/dependent-rules/check.sh) and [cleanup](examples/dependent-rules/boundaries.sh). The [earlier paper][archive] preserves the intermediate designs, edit counts and replay instructions at their original revisions.
 
-## Where the authoring work remains
+<a id="where-the-authoring-work-remains"></a>
+
+## Keeping a useful tree after an error
 
 What happens on `f(a,,g(x,y),,z)`? The strict CoD and Megaparsec readers both diagnosed the first omission and continued with the next line. Neither retained this call. Permitting a trailing comma admits `f(x,)` but does nothing for these two gaps.
 
-The [editing comparison][editing] asked for all five argument positions. A small Megaparsec change preserved the two missing positions as data. Registering both errors made the standard runner return the error bundle. A reduced Chumsky 0.14.2 grammar [recovered at a comma or closing delimiter][recover] and exposed the [partial tree and both diagnostics][result] together. The CoD experiment in the existing atom callback hit the argument progress check. A list reader can observe the next separator or closing delimiter and has more information than an atom does.
+The [editing comparison][editing] asked for all five argument positions. A small Megaparsec change preserved the two missing positions as data. Registering both errors made the standard runner return the error bundle. A reduced Chumsky 0.14.2 grammar [recovered at a comma or closing delimiter][recover] and exposed the [partial tree and both diagnostics][result] together. The first CoD experiment tried to supply a zero-width node in the atom callback and failed the argument progress check. A list reader can observe the next separator or closing delimiter and has more information than an atom does.
 
-In the [tolerant grammar][missing], the author supplies the missing nodes. The required result is `f(a, missing@4, g(x,y), missing@12, z)` and two diagnostics. Dropping either node shifts a later argument into the wrong position. The list can consume the separator or closer even when a missing node has zero width. The file still fails validation.
+In CoD the list requests a node and the grammar decides whether to supply one. The strict reader leaves the slot empty. The [tolerant edit][missing] adds a case to the tree and one branch just before the ordinary term builders.
 
-Two other tasks still require coordination across the code. The operator reader passes input, session and diagnostic through each layer of punctuation and whitespace handling. The manifest assembles a draft and transfers six span endpoints after accepting the terminator. In a reduced winnow 1.0.5 rule, [sequence construction][sequence] and [span capture][spans] gave the two field ranges and the range of the complete copy rule together. That example uses one immutable string. The CoD task also requires the published node and the corresponding source to survive scratch closure.
+```cod
+if (missing_argument(step)) { missing_node(output, step.first) }
+```
 
-On the [21-declaration fixture][baseline], automatic backtracking increased parser scratch requests from 198 to 343, including retries and retained expectations. The [two cuts][replay] brought this to 259 by skipping siblings. Grammar construction stayed at 17 requests for 301 bytes. The session gained one word even for the operator reader, which never cuts. These observations measure storage traffic on these workloads. They give no end-to-end timing estimate.
+The list owns the separator and the closer. Either can advance the cursor when the missing node has zero width. The completed tree keeps `f(a, missing@4, g(x,y), missing@12, z)` and both diagnostics. The file remains invalid. A missing closer still prevents the whole call from being published. Line recovery can then reach `ok()`. An abandoned alternative also discards its tentative diagnostics.
+
+After the name, `optional_token("(")` recognizes an opener without consuming following space. Absence lets the grammar publish the name. Each call starts a fresh list. The completed node retains its head and tail. A sibling starts another list and cannot reset the first. For 600 nested-call lines followed by `ok()`, the [result owner][lists] requested 342,277 bytes in 13,810 reservations, down from 347,081 in 15,011. This comparison uses 32-bit offsets in the result. A failed list can still occupy storage until its owner closes.
+
+The strict and tolerant files take 389 and 398 nonblank lines including reporting. The author still supplies six callbacks for terms and arguments. A reduced winnow 1.0.5 rule used [sequence construction][sequence] and [span capture][spans] to obtain the two field ranges and the range of the complete copy rule together. Its input is one immutable string. The CoD caller must also keep the correct source and node available after scratch closes.
+
+In the earlier private measurements on the [21-declaration fixture][baseline], automatic backtracking increased parser scratch requests from 198 to 343, including retries and retained expectations. The [two cuts][replay] brought this to 259 by skipping siblings. Grammar construction stayed at 17 requests for 301 bytes. The session gained one word even for the operator reader, which never cuts. These observations measure storage traffic on these workloads. They give no end-to-end timing estimate.
 
 ## Conclusion
 
 The reader can backtrack across the common prefix of two productions. The author commits when a delimiter identifies one of them. The library carries that decision across the handoff to the payload reader, isolates nested recovery and discards operator declarations from abandoned branches.
 
-These tests also show why successful recognition alone is a weak measure of authoring cost. The old limit check correctly rejected the input while reporting a false bound. A single argument now governs both. A grammar with a different synchronization policy or a result borrowing several owners still needs its own end-to-end check.
+These tests also show why successful recognition alone is a weak measure of authoring cost. The old limit check correctly rejected the input while reporting a false bound. A single argument now governs both. A separate choice by the grammar author preserves missing slots and reports both gaps. These results cover the two grammars, scalar handoffs between parser actions and an ordinary procedure delivering the source and node together. General borrowed results through composed actions, other synchronization policies and the cost of a production parser require separate evidence.
 
 [issue]: https://github.com/e-wrks/cod-effects/issues/10
-[review]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/README.md#writing-a-grammar-with-pcl
-[swap]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/reverse.diff
-[manifest]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/Reader.cod
-[frames]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/frames.manifest
-[node]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/Tree.cod
-[boundary]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/pcl/Boundary.cod
-[driver]: https://github.com/e-wrks/cod-seed/tree/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring
-[operators]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/operator-declarations/Reader.cod
-[damage]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-backtracking/damaged.input
+[review]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/README.md#writing-a-grammar-with-pcl
+[swap]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/edits/reverse.diff
+[manifest]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/Regular.cod
+[frames]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/frames.manifest
+[node]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/Tree.cod
+[boundary]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/booter/library/pcl/Parsing.cod#L48-L51
+[driver]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/README.md#regular-compiler-checks
+[operators]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/operator-declarations/Reader.cod
+[damage]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-backtracking/damaged.input
 [four]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/cut/Frames.cod
 [nested]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/cut/Nested.cod
 [replay]: https://github.com/e-wrks/cod-seed/tree/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/cut
@@ -220,26 +242,33 @@ These tests also show why successful recognition alone is a weak measure of auth
 [first-cut]: https://github.com/e-wrks/cod-seed/blob/7ad90581fb7e42ccbbf6f868ba0e68b55f0d3a12/workloads/level-3/parser-authoring/pcl/Boundary.cod
 [commit]: https://github.com/e-wrks/cod-lang/blob/7011266e3cbc9674b0356df64ab3536370b86a63/spec/libraries/Parser.md#committing-to-a-production
 [costs]: https://github.com/e-wrks/cod-seed/tree/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring#byte-count-support-and-replay
-[limit]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/small.diff
+[limit]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/edits/small.diff
 [old-limit]: https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7872041956
-[byte-control]: https://github.com/e-wrks/cod-seed/blob/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/ByteCount.cod
+[byte-control]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/ByteCount.cod
 [placements]: https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7870954767
 [isolation]: https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7871355457
 [block]: https://github.com/e-wrks/cod-effects/blob/b561fa500bfd96a9e8f123ddcb3e236736538e45/papers/examples/Cut.cod
 [choice]: https://github.com/e-wrks/cod-lang/blob/7011266e3cbc9674b0356df64ab3536370b86a63/spec/libraries/Parser.md#backtracking-at-choice
 [mark]: https://github.com/e-wrks/cod-lang/blob/7011266e3cbc9674b0356df64ab3536370b86a63/spec/libraries/Parser.md#transactional-parsing-state
-[rollback]: https://github.com/e-wrks/cod-seed/tree/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-backtracking
+[rollback]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-backtracking/README.md
 [baseline]: https://github.com/e-wrks/cod-seed/tree/3b3d3a78dd1661558f9177a6223914d532fe2d3d/workloads/level-3/parser-authoring
 [archive]: https://github.com/e-wrks/cod-effects/blob/585c27b2f45f2e37fc99bfb1d9d3fe3dd987aea3/papers/AuthoringComposableParsers.md
 [old-group]: https://github.com/e-wrks/cod-effects/blob/38c114ad53ca61444ffd76446b57a32a098ea91b/papers/AuthoringComposableParsers.md#a-pair-of-actions-can-share-the-wrong-checkpoint
 [signed]: https://docs.rs/winnow/latest/winnow/combinator/fn.cut_err.html
 [json]: https://docs.rs/crate/winnow/latest/source/examples/json/parser_alt.rs
 [annotations]: https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7872551164
-[inference]: https://github.com/e-wrks/cod-seed/tree/24b4b4136b7a91254bf387b915644ece6f5d7a41/workloads/level-3/parser-authoring/cut
 [editing]: https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7872754858
 [recover]: https://docs.rs/chumsky/latest/chumsky/trait.Parser.html#method.recover_with
 [result]: https://docs.rs/chumsky/latest/chumsky/struct.ParseResult.html#method.into_output_errors
 [sequence]: https://docs.rs/winnow/latest/winnow/combinator/macro.seq.html
 [spans]: https://docs.rs/winnow/latest/winnow/trait.Parser.html#method.with_span
-[arithmetic]: https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7873002224
-[missing]: https://github.com/e-wrks/cod-effects/issues/10#issuecomment-7872928926
+[arithmetic]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-2/augmented-transfer/README.md
+[missing]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/operator-declarations/missing/reader.diff
+[copy]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/edits/copy.diff
+[rules]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/booter/library/pcl/Rules.cod
+[monad]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/booter/library/monad/__modu__.cod
+[false]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-2/cap-operations/BooleanOrChoice.cod
+[delivery]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/Regular.cod#L80-L96
+[unicode]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/operator-declarations/unicode.input
+[crossing]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/parser-authoring/Crossing.cod
+[lists]: https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/workloads/level-3/operator-declarations/missing/README.md
