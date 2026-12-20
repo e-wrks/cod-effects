@@ -97,7 +97,7 @@ For an already constructed Ordinary composition, let x and k denote the selected
 
 ### Can substitution change a comparison?
 
-The two [parcel policies](OsOP.md#two-joint-ventures-called-cmp) deliberately agree on the types, the spelling `cmp` and the absence of effects. Each declaration establishes its own operation family, `ByWeight::cmp` or `ByVolume::cmp`. The two families are independent before any client selects a name. Consider this helper under the [operation identity rules](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#knowhow-operation-identity-and-calls).
+The two [parcel policies](OsOP.md#two-joint-ventures-called-cmp) deliberately agree on the types, the spelling `cmp` and the absence of effects. Each declaration establishes its own operation family, `ByWeight::cmp` or `ByVolume::cmp`. The two families are independent before any client selects a name. Consider this helper under the [operation identity rules](https://github.com/e-wrks/cod-lang/blob/v0.7.0/spec/Calls.md#knowhow-operation-identity-and-calls).
 
 ```cod
 # weight.cod
@@ -110,7 +110,7 @@ export proc weight(a:const T in L, b:const T in R) -> Ordering
 }
 ```
 
-The caller brings only the volume comparison into scope as `cmp`. Selecting the weight head makes its exported implementation available to satisfy the helper’s `ByWeight[T]` requirement. Assume one applicable implementation for each head.
+The caller brings only the volume comparison into scope as `cmp`. Selecting the weight head makes its exported implementation available to satisfy the helper’s `ByWeight[T]` requirement. At this call, argument matching fixes `T` to `Parcel` and `L` and `R` to the actual owners. Constraint resolution supplies the unique `ByWeight[Parcel]` implementation. The caller’s volume comparison remains independently available.
 
 ```cod
 using "./weight.cod" weight
@@ -120,7 +120,7 @@ val first <- weight(a,b)
 val second <- cmp(a,b)
 ```
 
-Assume the arguments have been evaluated once and the two loans are live. For the [example parcels](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/design/ModuleWorlds.md#two-orders-for-the-same-parcels), a has mass 12 and volume 3, while b has mass 8 and volume 5. Compare both in ascending order. What would a compiler have to preserve if it inlined the helper?
+Assume the arguments have been evaluated once and the two loans are live. For the [example parcels](https://github.com/e-wrks/cod-lang/blob/v0.7.0/design/ModuleWorlds.md#two-orders-for-the-same-parcels), a has mass 12 and volume 3, while b has mass 8 and volume 5. Compare both in ascending order. What would a compiler have to preserve if it inlined the helper?
 
 | Arguments | Helper followed by the caller’s `cmp` | Looking up both calls in the caller’s scope |
 | --- | --- | --- |
@@ -131,11 +131,13 @@ The middle column gives the required results. The last column shows the error ca
 
 To see the β step, let `w` denote the operation already resolved for ByWeight with the selected evidence. In the body of `λx. λy. w(x,y)`, substituting the two argument values leaves `w` untouched. The caller’s local meaning of `cmp` plays no role in that substitution. Renaming a binder avoids variable capture. Preserving the resolved family and its implementation also prevents the rewrite from changing a free reference.
 
-How often would the answer expose that mistake? In a finite model let each parcel’s mass and volume range independently over 1, 2 and 3. Of the 81 ordered pairs, each comparison gives each of `LT`, `EQ` and `GT` on 27 pairs. The two orders agree on 27 pairs. Rebinding the first call to the volume comparison changes the answer on the other 54. This count tests the example’s ability to distinguish the rewrites.
+How often would the answer expose that mistake? Let each parcel’s mass and volume range independently over 1, 2 and 3. There are 81 ordered pairs. Each comparison gives each of `LT`, `EQ` and `GT` on 27 pairs. Since the two coordinates vary independently, each of the nine joint outcomes occurs nine times. The orders agree on 27 pairs. Resolving the first call again in the caller’s scope changes the other 54 answers.
 
-The [compiler check](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7892402356) stops before substitution. Both regular CoD booters at [6658e55](https://github.com/e-wrks/cod-seed/tree/6658e558d26ea0d205d3d71e1bfe4faa5f103802) rejected the second `cmp` declaration in shipping.cod in either order. The [booter registers the short name at module scope](https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/booter/cod/semantics/NameResolution.cod#L7173-L7177) before recording the declaring head. This incorrectly rejects two valid declarations. Renaming the second operation to `volume_cmp` let declaration and provider checks pass but removed the shared spelling. Neither column reports a native run.
+We [ran both columns](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7895996964) with the [same two implementations](https://github.com/e-wrks/cod-seed/tree/4742652971ef42455ca580e09a8a5e7074334c13/workloads/level-2/declaration-identities) in either declaration order. The two regular CoD booters and a separately linked translation from the C++ seed agreed. On all 81 pairs, the helper gave the result of a direct `ByWeight::cmp` in the client, while the caller’s `cmp` gave the result of `ByVolume::cmp`. The two answers differed on exactly 54 pairs. Replacing `weight(a,b)` with a second `cmp(a,b)` in the client made the answers agree on all 81. These runs compare two source programs. They leave open whether a compiler actually inlined the helper.
 
-A useful positive control replaces the call inside the helper with `ByWeight::cmp(a,b)`. Both versions should agree even when the caller reverses its selections. A [shared member](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#sharing-an-operation-by-using) permits the same comparison through FreightOrder with the same evidence. It gives no proof of an unrelated operation on the source head. This test concerns the meaning of a rewrite. It requires no particular runtime representation of evidence.
+Qualification inside the generic helper is a [separate control](https://github.com/e-wrks/cod-lang/issues/84#issuecomment-7895990914). Writing `return ByWeight::cmp(a,b)` there should preserve the result. The seed-built program gave `GT` then `LT` for the example parcels. Both booters stopped at the generic call in the client. The test above uses the helper exactly as shown.
+
+A [shared member](https://github.com/e-wrks/cod-lang/blob/v0.7.0/spec/Calls.md#sharing-an-operation-by-using) permits the same comparison through `FreightOrder` with the same evidence. It gives no proof of an unrelated operation on the source head. This test concerns the meaning of a rewrite. It requires no particular runtime representation of evidence.
 
 ## What does a monad author supply?
 
@@ -777,7 +779,7 @@ The [domain HLVM](AlgebraicEffectsIsAllYouNeed.md#the-instruction-is-a-regional-
 
 ## Conclusion
 
-An effectful λ-application can unite values and Invaluables in a single argument. One CoD call delivered a saved 17 alongside a loan through which the caller read 42. A subsequent write changed the second reading to 51 and left the first at 17. The same question extends beyond the store. In the inbox example the next read distinguishes one receive from two. In the serial-port example the destination distinguishes two writes with identical replies.
+An effectful λ-application can unite values and Invaluables in a single argument. One CoD call delivered a saved 17 alongside a loan through which the caller read 42. A subsequent write changed the second reading to 51 and left the first at 17. In the [comparison test](#can-substitution-change-a-comparison), substituting the caller’s meaning of a free name changed 54 of 81 answers even though the two operations had identical signatures. The same question extends beyond the store. In the inbox example the next read distinguishes one receive from two. In the serial-port example the destination distinguishes two writes with identical replies.
 
 The proposed CoD account gives saved bits, borrowed targets and deferred actions distinct reception rules. It checks each use against its own formal. A rewrite must preserve the target and its lifetime, the identity of a free operation, the timing of invocation and the handler selected under the contract. This gives us a practical test. After comparing the answers, let a second client inspect the shared state or perform the next permitted operation. The CoD runs demonstrate particular distinctions. The inbox and controller illustrate the argument under their stated assumptions. A proof covering every exit and later composition remains open.
 
