@@ -44,7 +44,7 @@ There is ample precedent. [Common Lisp generic functions](https://www.lispworks.
 
 One depot routes heavy parcels. Another routes bulky ones. Neither author should have to consult a registry before calling a comparison `cmp`. Suppose the two authors agree on the operand types, labels, access, result and effects. Can a client still tell their operations apart?
 
-Take [two parcels](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/design/ModuleWorlds.md#two-orders-for-the-same-parcels). Parcel a weighs 12 and occupies 3 units of space. Parcel b weighs 8 and occupies 5. With ascending comparisons, the client should get two different answers.
+Take [two parcels](https://github.com/e-wrks/cod-lang/blob/v0.7.0/design/ModuleWorlds.md#two-orders-for-the-same-parcels). Parcel a weighs 12 and occupies 3 units of space. Parcel b weighs 8 and occupies 5. With ascending comparisons, the client should get two different answers.
 
 ```cod
 using "./shipping.cod" { ByWeight, ByVolume }
@@ -53,9 +53,11 @@ val heavy <- ByWeight::cmp(a,b)
 val bulky <- ByVolume::cmp(a,b)
 ```
 
-The required results are `GT` and `LT`. Under the [operation identity rule](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#knowhow-operation-identity-and-calls) each head declares its own operation family. A client can select them under short names such as `compareWeight` and `compareVolume`. Opening both as `cmp` asks for conflicting bindings. Which overload is most specific within a family matters only after the caller has identified the family.
+The required results are `GT` and `LT`. Under the [operation identity rule](https://github.com/e-wrks/cod-lang/blob/v0.7.0/spec/Calls.md#knowhow-operation-identity-and-calls) each head declares its own operation family. A client can select them under short names such as `compareWeight` and `compareVolume`. Opening both as `cmp` asks for conflicting bindings. Which overload is most specific within a family matters only after the caller has identified the family.
 
-Suppose the freight office uses precisely the first comparison.
+The [two regular booters](https://github.com/e-wrks/cod-seed/tree/4742652971ef42455ca580e09a8a5e7074334c13/workloads/level-2/declaration-identities) accepted both declaration orders and both implementation orders. The qualified and aliased calls gave `GT` and `LT`, then `LT` and `GT` when the arguments were reversed. A free `cmp` in the client returned `EQ` without changing either answer. Selecting both operations under the short name `cmp` failed at the selection, even in a client that called neither. The [earlier compiler](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7892402356) had rejected the second declaration in the supplier.
+
+What if the freight office wants to share the weight comparison itself?
 
 ```cod
 knowhow FreightOrder[T] {
@@ -64,9 +66,9 @@ knowhow FreightOrder[T] {
 }
 ```
 
-The freight office has joined one venture. Has it joined every venture the other office runs? Add a second requirement, `weigh`, to ByWeight. A generic helper given only FreightOrder can compare and assess the surcharge. It still needs a separate promise to weigh a parcel. The [whole-head prerequisite](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#sharing-an-operation-by-using) expresses that stronger demand. The [same-type equality contract](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/libraries/Ordering.md#same-type-equality) shows how a head can also refer to a free operator and state which signature it needs.
+Does sharing that comparison also give the freight office every operation of the weight policy? Add a second requirement, `weigh`, to ByWeight. A generic helper given only FreightOrder can compare and assess the surcharge. It still needs a separate promise to weigh a parcel. The [whole-head prerequisite](https://github.com/e-wrks/cod-lang/blob/v0.7.0/spec/Calls.md#sharing-an-operation-by-using) expresses that stronger demand. The [same-type equality contract](https://github.com/e-wrks/cod-lang/blob/v0.7.0/spec/libraries/Ordering.md#same-type-equality) shows how a head can also refer to a free operator and state which signature it needs.
 
-Both a cap and a knowhow can name a member and deliberately share it through `using`. The former shares an effect symbol. The latter shares an operation family. The first identity determines which installation can answer a request. The second determines which joint operation the client means. [Effectful Lambda](EffectfulLambda.md#can-substitution-change-a-comparison) tests what happens when the caller also calls its own operation `cmp`. The [regular booter check](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7892402356) rejected the second declaration in the shipping module before any client selected a name. The adopted rule allows both declarations. A client that selects both under the bare name `cmp` must get a diagnostic at the conflicting selection.
+Both a cap and a knowhow can name a member and deliberately share it through `using`. The former shares an effect symbol. The latter shares an operation family. The first identity determines which installation can answer a request. The second determines which joint operation the client means. [Effectful Lambda](EffectfulLambda.md#can-substitution-change-a-comparison) tests what happens when the caller also calls its own operation `cmp`. In the [substitution test](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7895996964), resolving the helper’s comparison again in the caller changed 54 of 81 results. Those operations have independent identities. The [`FreightOrder` example](https://github.com/e-wrks/cod-lang/issues/84#issuecomment-7895348103) still needs a separate test of explicit sharing.
 
 ## A joint venture with a return customer
 
@@ -445,7 +447,7 @@ The [action proposal](https://github.com/e-wrks/cod-lang/blob/4d66362117c28760f2
 
 ## Conclusion
 
-**OsOP** locates the joint behavior. The parcel example predicts that separately declared operation families can coexist even when every argument agrees. Shared identity requires a deliberate reference. The library can supply a choice operation for readers whose authors never collaborated. **COP** states which effects invoking their composition may require. A shared effect set alone supplies no choice operation. After changing a result twice, the client can still ask for choice without seeing a single concrete reader. In our typed model the caller could still choose after a helper used only `Monad`. The same model admitted an implementation that made an observable extra call after consuming input. Type checking established availability. It left commitment unproved.
+**OsOP** locates the joint behavior. The parcel programs kept two comparison families distinct even with identical signatures and the same operands. Shared identity requires a deliberate reference. The library can supply a choice operation for readers whose authors never collaborated. **COP** states which effects invoking their composition may require. A shared effect set alone supplies no choice operation. After changing a result twice, the client can still ask for choice without seeing a single concrete reader. In our typed model the caller could still choose after a helper used only `Monad`. The same model admitted an implementation that made an observable extra call after consuming input. Type checking established availability. It left commitment unproved.
 
 In private CoD runs, the same sequencing helper used the ordinary and parser implementations on scalar intermediates. In a separate comparison, an identical invocation tag supported two different compositions because each demand already fixed its operation. Whether an independent reader can recover both promises remains open.
 
