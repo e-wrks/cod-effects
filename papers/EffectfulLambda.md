@@ -97,7 +97,7 @@ For an already constructed Ordinary composition, let x and k denote the selected
 
 ### Can substitution change a comparison?
 
-The two [parcel policies](OsOP.md#two-joint-ventures-called-cmp) deliberately agree on the types, the spelling `cmp` and the absence of effects. Consider this helper under the [operation identity rules](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#knowhow-operation-identity-and-calls).
+The two [parcel policies](OsOP.md#two-joint-ventures-called-cmp) deliberately agree on the types, the spelling `cmp` and the absence of effects. Each declaration establishes its own operation family, `ByWeight::cmp` or `ByVolume::cmp`. The two families are independent before any client selects a name. Consider this helper under the [operation identity rules](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#knowhow-operation-identity-and-calls).
 
 ```cod
 # weight.cod
@@ -133,7 +133,7 @@ To see the β step, let `w` denote the operation already resolved for ByWeight w
 
 How often would the answer expose that mistake? In a finite model let each parcel’s mass and volume range independently over 1, 2 and 3. Of the 81 ordered pairs, each comparison gives each of `LT`, `EQ` and `GT` on 27 pairs. The two orders agree on 27 pairs. Rebinding the first call to the volume comparison changes the answer on the other 54. This count tests the example’s ability to distinguish the rewrites.
 
-The [compiler check](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7892402356) stops before substitution. Both regular CoD booters at [6658e55](https://github.com/e-wrks/cod-seed/tree/6658e558d26ea0d205d3d71e1bfe4faa5f103802) rejected the second `cmp` declaration in shipping.cod in either order. Renaming the second operation to `volume_cmp` let declaration and provider checks pass, removing the name collision that makes this test useful. Neither column reports a native run.
+The [compiler check](https://github.com/e-wrks/cod-effects/issues/27#issuecomment-7892402356) stops before substitution. Both regular CoD booters at [6658e55](https://github.com/e-wrks/cod-seed/tree/6658e558d26ea0d205d3d71e1bfe4faa5f103802) rejected the second `cmp` declaration in shipping.cod in either order. The [booter registers the short name at module scope](https://github.com/e-wrks/cod-seed/blob/6658e558d26ea0d205d3d71e1bfe4faa5f103802/booter/cod/semantics/NameResolution.cod#L7173-L7177) before recording the declaring head. This incorrectly rejects two valid declarations. Renaming the second operation to `volume_cmp` let declaration and provider checks pass but removed the shared spelling. Neither column reports a native run.
 
 A useful positive control replaces the call inside the helper with `ByWeight::cmp(a,b)`. Both versions should agree even when the caller reverses its selections. A [shared member](https://github.com/e-wrks/cod-lang/blob/cd38407c12d07ea79396bd3766c47a3b809b566c/spec/Calls.md#sharing-an-operation-by-using) permits the same comparison through FreightOrder with the same evidence. It gives no proof of an unrelated operation on the source head. This test concerns the meaning of a rewrite. It requires no particular runtime representation of evidence.
 
