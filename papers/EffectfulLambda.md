@@ -15,17 +15,27 @@ Now give a bookkeeper two notices from a cash register. Each reports a payment o
 
 In the [shop in CoD’s charter](https://github.com/e-wrks/cod-lang/blob/v0.7.1/design/Manifesto.md#1-业务意图是一等对象), a till resends a notice after losing an acknowledgment. One payment produced both notices. Two customers paying the same amount would also produce two notices. Even distinct message numbers leave the question open if the till assigns a fresh number on every transmission.
 
-The cashier and the bookkeeper need to agree on what counts as **the same payment**. For one business day, a till might issue a fresh number for each payment and retain it on every retry. The bookkeeper can then group notices by till and payment number. The usefulness of that pair of values depends on a commitment made at the till and understood by the bookkeeper. Both can count the messages correctly and still get the accounts wrong.
+### Recognizing the same thing again
 
-We start with a human capacity. People can recognize something as the same across observations and come to an agreement about what they are identifying together. A designer gives that judgment a form the program can apply to cases the designer will never see.
+Imagine that the cashier takes 100 from each of two customers. The first customer asks for a reprint. The reprint bears a new time and receipt number. Equal amounts can accompany distinct payments. Different receipts can concern one payment.
+
+“I have seen this amount before” and “I have seen this very payment before” express different judgments. We call the cognitive capacity exercised in the second **sameness identification**. It lets us follow one particular thing through changes in how it appears to us. We can get that judgment wrong even when our arithmetic is impeccable. Refunding the wrong customer would leave exactly the expected total in the till.
+
+Suppose the cashier can identify each customer’s receipt and the bookkeeper can identify each ledger entry. Which entry should the bookkeeper reverse when the cashier asks for a refund? Swap the two receipt-to-entry assignments. Every receipt and every ledger entry stays exactly as it was. The same request now reverses the other payment.
+
+Both people can recognize their own records perfectly and still disagree about which records go together. They need a shared criterion for recognizing *the same payment* across their two accounts.
+
+A designer can make that agreement executable. Within one business day, each till issues a fresh number for each payment, retains it on retries and reprints, and supplies it on a refund request. The bookkeeper uses the pair of till and payment number to find the corresponding entry.
+
+The payment happened whether or not the two people agree. What their agreement establishes is how to recognize that payment *in the model*. This is the step from an individual cognitive capacity to a shared rule. A program can now apply the rule to cases its designer will never see.
 
 We distinguish three roles in the model.
 
 - A **Value** is identified by what it is. Two notices can report the same amount.
-- An **Invaluable** depends for its identity on a criterion external to its observed contents. The participants specify when two notices refer to the same payment.
+- An **Invaluable** is an entity whose identity in the model depends on an external act of identification. The participants specify what makes two notices refer to the same payment.
 - An **Effect** is what an operation does in an interaction. Posting the payment changes the balance. Posting it twice changes what the shop believes it has received.
 
-The same integer can serve as an amount in one use and help identify a payment in another. Description requires a distinction between what represents and what is represented. The agreement supplies the connection. *Invaluable* is a term for this paper’s argument and adds no CoD declaration kind.
+The same integer can state an amount or help identify a payment. Its role as an identifier comes from how people agree to use it. Copying the number onto a second receipt preserves the reference only if the till has honored that agreement. *Invaluable* is a term for this paper’s argument and adds no CoD declaration kind.
 
 ### Who says it is the same world?
 
@@ -37,19 +47,19 @@ step(w₀, op) = (w₁, answer)
 
 What entitles us to say that *the same world* has changed? The equation relates values. We could read them as two hypothetical worlds. We could also read them as successive states of one world. Putting the same identifier in both records gives us one more equality. We still owe an account of what that equality means.
 
-A pure model can include the till’s numbering discipline, the ledger’s grouping rule and the entire history of notices. This makes the agreement precise enough to reason about. If the till restarts its counter at noon, two separate payments may acquire the same key. We can derive the collision by pure computation. We recognize the resulting undercount as an error because the participants agreed to count every actual payment once.
+A pure model can represent the relationship between the records just as readily as it represents each record. It can include the till’s numbering discipline, the ledger’s grouping rule and the entire history of notices. This makes the agreement precise enough to reason about. If the till restarts its counter at noon, two separate payments may acquire the same key. We can derive the collision by pure computation. We recognize the resulting undercount as an error because the participants agreed to count every actual payment once.
 
 ## What does β-reduction substitute?
 
 A mutable slot exposes both directions in which identity and contents can come apart. Two counters reading 17 can be distinct. One counter can read 17 and later 42. We can tell which counter a borrower received without asking whether two references are identical. Write through the original binding and let the borrower read again.
 
-A [CoD experiment](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7842277702) returned a saved reading and a readonly loan of the same regional Cell in one result. Here is the relevant part of the caller, with optional statement separators omitted.
+A [CoD experiment](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7842277702) returned a saved reading and a readonly loan of the same regional Cell in one result. Here is the caller in [CoD v0.7.1 notation](https://github.com/e-wrks/cod-lang/blob/v0.7.1/spec/Source.md#numeric-inference-and-text-literals).
 
 ```cod
 view a := observe(n)
 behave @print(a.saved)
 behave @print(a.live.value)
-n.value <- 51:UInt64
+n.value <- 51
 behave @print(a.saved)
 behave @print(a.live.value)
 ```
@@ -97,20 +107,20 @@ Here seven is the Value, the live return destination is the Invaluable and the f
 
 ## One operation, two live destinations
 
-In the [CoD game](https://github.com/e-wrks/cod-seed/tree/77ef5996b1590b811bc2b3b69b50720422924176/workloads/level-2/game-exits), an application calls a game that can start another game. A helper several calls down can end the current game with a score or close the application. The declarations in [Exit.cod](https://github.com/e-wrks/cod-seed/blob/77ef5996b1590b811bc2b3b69b50720422924176/workloads/level-2/game-exits/Exit.cod) give each request a stable meaning across modules.
+In the [CoD game](https://github.com/e-wrks/cod-seed/tree/main/workloads/level-2/game-exits), an application calls a game that can start another game. A helper several calls down can end the current game with a score or close the application. The declarations in [Exit.cod](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/Exit.cod) give each request a stable meaning across modules.
 
 ```cod
 export here symbol @endGame(score:UInt64) -> ⊥;
 export symbol @quitApp:here () -> ⊥;
 ```
 
-Each invocation of [`runGame`](https://github.com/e-wrks/cod-seed/blob/77ef5996b1590b811bc2b3b69b50720422924176/workloads/level-2/game-exits/Installed.cod) executes this line.
+Each invocation of [`runGame`](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/Installed.cod) executes this line.
 
 ```cod
 effect @endGame = (score) => { return score }
 ```
 
-The [input helper](https://github.com/e-wrks/cod-seed/blob/77ef5996b1590b811bc2b3b69b50720422924176/workloads/level-2/game-exits/InstalledInput.cod) imports `@endGame` as `@finish`. On a win it executes `behave @finish(score)`. The helper gets no score back. The selected game's caller gets the score if delivery succeeds.
+The [input helper](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/InstalledInput.cod) imports `@endGame` as `@finish`. On a win it executes `behave @finish(score)`. The helper gets no score back. The selected game's caller gets the score if delivery succeeds.
 
 There are three distinct questions here.
 
@@ -130,7 +140,7 @@ The [recorded runs](https://github.com/e-wrks/cod-effects/issues/5) use 42 and 4
 | --- | --- |
 | Win the inner game, then the outer game | `80 81 42 80 82 43 83` |
 | Quit the application from the inner game | `80 81 82 83` |
-| [Fail in the inner finalizer](https://github.com/e-wrks/cod-seed/blob/77ef5996b1590b811bc2b3b69b50720422924176/workloads/level-2/game-exits/Cleanup.cod) while leaving with 42 | `80 81 82 73 83` |
+| [Fail in the inner finalizer](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/Cleanup.cod) while leaving with 42 | `80 81 82 73 83` |
 
 In the last row, the input helper has already requested the exit. The inner game has prepared the right answer for the right destination. Its finalizer prints 81 and throws. The outer game still runs its finalizer. The application catches the failure. Neither score appears.
 
@@ -170,7 +180,7 @@ The advantage we claim for this construct is local reasoning. The library author
 
 CoD’s [first principles](https://github.com/e-wrks/cod-lang/blob/v0.7.1/design/Manifesto.md#核心原则) start with how people already agree on the work and reason about its consequences. For the game, the rule a player and a designer can discuss is simple. A win ends the game being played. Closing the window leaves the application, however many games are nested inside it.
 
-The game author writes the relationship once in `effect @endGame = (score) => { return score }`. Each execution of that line establishes the particular destination. The input author requests the exit without knowing the nesting depth. The [intervening helper](https://github.com/e-wrks/cod-seed/blob/77ef5996b1590b811bc2b3b69b50720422924176/workloads/level-2/game-exits/Relay.cod) simply calls the input procedure. It has no game identifier to forward and no special outcome to unpack. Its incoming requirements still have to be met.
+As with the payment, the two authors have to mean the same thing by *this game*. The game author writes the relationship once in `effect @endGame = (score) => { return score }`. Each execution of that line establishes the particular destination. The input author requests the exit without knowing the nesting depth. The [intervening helper](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/Relay.cod) simply calls the input procedure. It has no game identifier to forward and no special outcome to unpack. Its incoming requirements still have to be met.
 
 A pure evaluator could keep a table of installations, represent each destination by an integer and interpret `pending_return(d, 42)` against a stack of cleanup obligations. Consistently rename its private integers and the same callers still receive the same scores. Keep every integer but redirect the inner installation to the outer destination and the outer game loses its next move. The model succeeds when it preserves the relationship the authors agreed on.
 
@@ -186,4 +196,4 @@ The far-return argument covers synchronous exits that abandon the intervening wo
 
 ---
 
-The [companion study on action composition](OsOP.md) examines what the next caller can rely on. In the [CoD composition experiments](https://github.com/e-wrks/cod-effects/issues/27), preserving an action’s cap through generic sequencing still left the caller responsible for supplying evidence for a further operation. The [extended study accepted in PR #48](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md) retains the detailed composition experiments, the fixed-answer machine and the separate-compilation analysis.
+The [companion study on action composition](OsOP.md) examines what the next caller can rely on. In the [CoD composition experiments](https://github.com/e-wrks/cod-effects/issues/27), preserving an action’s cap through generic sequencing still left the caller responsible for supplying evidence for a further operation. The [earlier study](https://github.com/e-wrks/cod-effects/pull/48) includes the detailed experiments. See also the [fixed-answer machine](examples/TailTransfer.hs) and the [independent reader](../applications/monad/protocol.md#how-far-one-dbmr-can-take-a-prebuilt-reader).

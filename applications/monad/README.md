@@ -1,6 +1,6 @@
 # Composing actions with the bundled `monad` library
 
-How can independent modules agree on a callable interface while choosing different ways to handle the same result? [Effectful Lambda](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#one-action-two-questions) and [OsOP & COP](../../papers/OsOP.md) use this client to test a proposed account of an action. The program exercises the installed library. Its successful calls leave open what a public result needs to guarantee for the next composition.
+How can independent modules agree on a callable interface while choosing different ways to handle the same result? [OsOP & COP](../../papers/OsOP.md#a-joint-venture-with-a-return-customer) asks what the next operator can rely on. The program exercises the installed library. Its successful calls leave open what a public result needs to guarantee for the next composition.
 
 ## What the library supplies
 
@@ -44,7 +44,7 @@ Staging the two report mappings through separate unary compositions or composing
 
 In `request >>= book >>= report`, each stage receives the preceding stage’s normal result. The `shipment` factory returns a lexical action view in the caller’s owner O. After the factory returns, `charge` still has the selected receiver. The writable booking limit gives it authority to construct the job in that owner. It installs the tariff and reporting destination and calls `job()`. Each new call to the *whole* workflow obtains a quote. [Shipment and charge](shipping.cod)
 
-Sometimes the policy needs one quote and *two uses of the remainder*. The runnable example supplies that remainder as a `here` filing body. On the two-shot path, the trace reads `21 33 271 33 172 271`: one quote, two filings with distinct answers, then their maximum. The body can be used repeatedly during its supplying call. The paper asks when the compiler can give the same remainder an owner-bound action representation directly from the surrounding expression. [Delimited-control comparison](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#which-equivalence-could-we-establish)
+Sometimes the policy needs one quote and *two uses of the remainder*. The runnable example supplies that remainder as a `here` filing body. On the two-shot path, the trace reads `21 33 271 33 172 271`: one quote, two filings with distinct answers, then their maximum. The body can be used repeatedly during its supplying call. Compare the [far return](../../papers/EffectfulLambda.md#what-does-structured-control-guarantee), where the intervening work is abandoned.
 
 ## Run it
 
@@ -78,8 +78,8 @@ After the two shipment runs, the four construction calls print `102 7 102 7`. In
 
 The identity-map control prints `33 171080 61` and `33 171080 33 171080` at each width. Both budgets admit the original report. Marker 61 identifies the smaller budget's refusal to construct the additional mapping node. The larger budget admits that node and its invocation preserves the report ID.
 
-The final three runs at each width quote once and synchronously forward the caller’s filing body to the archive policy. The policy invokes it zero, one or two times before the supplying call returns. [Callable lifetimes](protocol.md#what-keeps-a-callable-usable-for-its-next-invocation) The traces are `21 0`, `21 33 271 271` and `21 33 271 33 172 271`. The last number is the highest batch filed, or zero when the policy declined. The [extended study](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#when-can-the-surrounding-expression-itself-be-a-value) uses this explicit remainder as a control for a proposed compiler-generated resumption.
+The final three runs at each width quote once and synchronously forward the caller’s filing body to the archive policy. The policy invokes it zero, one or two times before the supplying call returns. [Callable lifetimes](protocol.md#what-keeps-a-callable-usable-for-its-next-invocation) The traces are `21 0`, `21 33 271 271` and `21 33 271 33 172 271`. The last number is the highest batch filed, or zero when the policy declined. The [fixed-answer machine](../../papers/examples/TailTransfer.hs) models repeated uses of a captured continuation separately.
 
 ## What the runs establish
 
-The bundled client shows how one operator definition serves actions from different modules. The comparator shows that an extra receiver can make construction fail even when invocations would agree. Neither run establishes that a precompiled library can accept every future action or capture an arbitrary caller’s continuation. The [paper](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#what-would-establish-the-thesis) describes the further evidence needed. [Invocation laws](protocol.md#functor-and-the-mapped-receiver-type) · [Independent-reader experiment](protocol.md#external-codgrammar-as-the-first-hlvm-workload)
+The bundled client shows how one operator definition serves actions from different modules. The comparator shows that an extra receiver can make construction fail even when invocations would agree. Neither run establishes that a precompiled library can accept every future action or capture an arbitrary caller’s continuation. [Invocation laws](protocol.md#functor-and-the-mapped-receiver-type) · [Independent-reader experiment](protocol.md#external-codgrammar-as-the-first-hlvm-workload)
