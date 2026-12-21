@@ -84,7 +84,7 @@ For both domains, an operator can compose a reusable middle before a client supp
 
 ## Evidence and next experiments
 
-Retaining a fare policy fixes which receiver a later drive uses. Retaining the rest of an *active* drive also requires a record of where to continue and where to return each answer. The filing study derives this distinction for a policy that uses its caller twice. [Effectful Lambda](EffectfulLambda.md#a-machine-for-the-fixed-answer-fragment)
+Retaining a fare policy fixes which receiver a later drive uses. Retaining the rest of an *active* drive also requires a record of where to continue and where to return each answer. The filing study derives this distinction for a policy that uses its caller twice. [Effectful Lambda](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#a-machine-for-the-fixed-answer-fragment)
 
 The [closed-pipeline study](https://github.com/e-wrks/eps/blob/main/papers/ClosedEventPipelines.md#where-a-closed-event-pipeline-ends) and [open-network study](https://github.com/e-wrks/eps/blob/main/papers/EventEffectPropagation.md#connecting-two-closed-drives) extend the drive comparison to a seat admitted for later audit. Their joint [Event Processing Systems plan](https://github.com/e-wrks/eps/blob/main/design/EventProcessingSystems.md) uses that boundary to investigate what a local stage and its deployment adapters can share.
 

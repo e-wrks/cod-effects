@@ -29,7 +29,7 @@ For a terminating parse, first fix the library’s retry and diagnostic rules. R
 
 The choice still owes restoration if the last rule rejects. Either arm can use [explicit tail transfer](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/spec/ResultsAndCleanup.md#explicit-tail-transfer) only if the required work survives in another activation. A failure callback cannot borrow a flag from an activation that has already retired. The [stored choice](https://github.com/e-wrks/cod-seed/blob/e4e5134c5b13e5a0a2d4079be877919e70b5e7c3/workloads/level-3/stored-expression-rule/ExpressionRule.cod#L91-L110) exhibits both positions using ordinary calls. [The Cost of Composable Parsing](CostOfComposableParsing.md) measures the recursive baseline and distinguishes it from the later transfer of completed outcomes.
 
-In `f(g(x))`, recognizing `x` leaves two calls to finish. An interpreter could keep the pending delimiters and argument positions in the run, with incomplete nodes in the AST owner. Each descent or resumption can then hand the complete next state to another procedure and retire. The [fixed-answer machine](EffectfulLambda.md#what-does-explicit-tail-transfer-prove) explains why the caller’s remaining work must survive even when the dispatch stack is bounded. This parser selects one terminal callback per completed rule. A parser failure is one such outcome. The protocol alone gives no operation for saving the surrounding CoD computation and running it twice.
+In `f(g(x))`, recognizing `x` leaves two calls to finish. An interpreter could keep the pending delimiters and argument positions in the run, with incomplete nodes in the AST owner. Each descent or resumption can then hand the complete next state to another procedure and retire. The [fixed-answer machine](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#what-does-explicit-tail-transfer-prove) explains why the caller’s remaining work must survive even when the dispatch stack is bounded. This parser selects one terminal callback per completed rule. A parser failure is one such outcome. The protocol alone gives no operation for saving the surrounding CoD computation and running it twice.
 
 Test deeper inputs with the same grammar image and separate runs. Check the spans of every completed call, then omit a closing delimiter and verify recovery into the next declaration. Measure native stack separately from the high-water marks of run and AST storage. The [parser design](https://github.com/e-wrks/cod-lang/blob/c4f6aaf536adbeb35b9870224290439e82a8a620/design/ParserCombinatorLibSupport.md#depth-and-unfinished-work) leaves this representation to the implementer.
 
@@ -119,7 +119,7 @@ the decline path to `effect return fallback(order)` would require bounded contro
 across successive declines. The order is a bits value, the next target belongs to the
 still-open routing image and the surrounding driver supplies `@reserve`. If the current
 node alone installed the handler, its installation would end before the next request.
-The [cleanup counterexample](EffectfulLambda.md#when-does-an-action-need-a-tail-call-guarantee)
+The [cleanup counterexample](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#when-does-an-action-need-a-tail-call-guarantee)
 explains why this choice needs an effect and lifetime check. Acceptance returns the warehouse already present in the node. A live
 service that can report a fault needs a corresponding failure contract and a propagation
 path from the instruction. Fabricating a normal `false` reply would issue an extra request
@@ -149,7 +149,7 @@ reselected or invalidated when the execution changes to live inventory. Every pa
 the business program the same requests, in order, for the same inputs and replies.
 [Typed DBMR programs and native executors](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#typed-dbmr-programs-and-domain-vocabularies)
 
-The warehouse planner can publish a new ordering of C and B using the same library-defined receiver types. Both routes have the same action signature and request `@reserve`. If both warehouses decline, their request traces are C then B and B then C. Their edges select the order. An image-local type key gives the compatible reader the intended concrete meaning even when the two builds enumerate definitions differently. A known type with an unsupported call interpretation must be diagnosed before starting the program. [Cross-build execution](EffectfulLambda.md#can-one-prebuilt-interpreter-execute-another-programs-composed-actions)
+The warehouse planner can publish a new ordering of C and B using the same library-defined receiver types. Both routes have the same action signature and request `@reserve`. If both warehouses decline, their request traces are C then B and B then C. Their edges select the order. An image-local type key gives the compatible reader the intended concrete meaning even when the two builds enumerate definitions differently. A known type with an unsupported call interpretation must be diagnosed before starting the program. [Cross-build execution](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#can-one-prebuilt-interpreter-execute-another-programs-composed-actions)
 
 | Change requested by the business | What must be supplied again |
 | --- | --- |
@@ -175,7 +175,7 @@ operations. Following a decline edge can be specified with a single reply. The o
 and interpretations account follows the algebraic effects literature. The regional
 representation and its costs are additional hypotheses. [Plotkin and Pretnar, *Handling Algebraic Effects*](https://arxiv.org/abs/1312.1399)
 
-A policy that tries the remaining instructions twice needs access to those instructions and a return path for each answer. The filing example compares a domain interpreter that already owns the pending instructions with a compiler that would have to recover them across a library call. [Effectful Lambda](EffectfulLambda.md#what-can-the-library-do-on-its-own)
+A policy that tries the remaining instructions twice needs access to those instructions and a return path for each answer. The filing example compares a domain interpreter that already owns the pending instructions with a compiler that would have to recover them across a library call. [Effectful Lambda](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#what-can-the-library-do-on-its-own)
 
 <a id="2-one-executor-one-dsl"></a>
 <a id="making-invalid-states-unrepresentable-in-the-stored-program"></a>
@@ -275,7 +275,7 @@ legal step. Keep the original workflow open and publish the edited workflow unde
 name. Give each a fresh preview of revision 17 with copy approval granted and legal
 approval pending. The first workflow requests publication once. The second asks for
 legal approval and stops there. Both use the executor’s existing instruction methods.
-This experiment changes the business decision by editing only the program. A new deadline rule can also be published if it is expressed using supported operations and an available time service. A workflow requiring an unavailable native operation fails admission; earlier approval requests must still number zero. [Reader coverage](EffectfulLambda.md#what-sound-execution-would-have-to-preserve)
+This experiment changes the business decision by editing only the program. A new deadline rule can also be published if it is expressed using supported operations and an available time service. A workflow requiring an unavailable native operation fails admission; earlier approval requests must still number zero. [Reader coverage](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#what-sound-execution-would-have-to-preserve)
 
 ## Shared ontology packages and DBMR databases
 
