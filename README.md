@@ -3,7 +3,7 @@
 What does an operation keep from its construction, what does its caller supply, and what can another author add without changing it?
 
 1. [Composing Operations with Different Lifetimes](papers/ComposingAcrossLifetimes.md) asks when a scoped callback and a reusable plan agree on binding time, feedback and cleanup.
-2. [Effectful Lambda — The Ultimate Union of Values and Invaluables](papers/EffectfulLambda.md) asks [where seven goes](papers/EffectfulLambda.md#where-does-seven-go). How can a callback sending 7 produce 108, 107 or 7? A [nested game](papers/EffectfulLambda.md#one-operation-two-live-destinations) shows why a pure model must account for the live return destination and for cleanup that can cancel the score.
+2. [Effectful Lambda — The Ultimate Union of Values, Invaluables, and Effects](papers/EffectfulLambda.md) asks [what makes two notices refer to one payment](papers/EffectfulLambda.md#what-makes-an-entity-an-invaluable) and [what makes two identical requests end different games](papers/EffectfulLambda.md#one-operation-two-live-destinations). A CoD far return shows how a rule people agree on determines which caller receives the answer and what happens if cleanup fails.
 3. [The Marginal Cost of Composition](papers/MarginalCostOfComposition.md) derives how much routing code changes when operations and enclosing scopes evolve independently.
 4. [Software Defined HLVMs](papers/AlgebraicEffectsIsAllYouNeed.md) asks when a prebuilt reader can execute a new program expressed in an existing domain vocabulary.
 5. [The Cost of Composable Parsing](papers/CostOfComposableParsing.md) asks whether recursive grammar composition in CoD can bound native stack use and approach the cost of handwritten parsing.
