@@ -4,7 +4,7 @@ What must an imported operator retain at construction, and what may it decide at
 
 ## The invocation contract
 
-These are the forms exercised by this client. The [paired research question](../../papers/EffectfulLambda.md#one-action-two-questions) concerns a further obligation on the same action. What can a library client compose with it, and what observations must that composition preserve? The examples below do not assume the proposed [capability guarantee](https://github.com/e-wrks/cod-lang/blob/161eac0/docs/Glossary.md#capability).
+These are the forms exercised by this client. The [paired research question](../../papers/OsOP.md#a-rule-for-the-second-operator) concerns a further obligation on the same action. What can a library client compose with it, and what observations must that composition preserve? The examples below predate the [released composition contracts](https://github.com/e-wrks/cod-lang/blob/v0.7.1/spec/libraries/Monad.md#capabilities-for-composition).
 
 ```text
 action[argument-types -> result-type] [throwing checked-exceptions] [from (effect-symbols)] in O
@@ -142,7 +142,7 @@ An immutable schema plus an owner-width offset and a compact discriminator where
 
 **What remains to verify.** Hold a compiled operator fixed while adding compatible actions independently. Pass two receivers with identical layouts through the same `new_filing` formal and `issue` field. One must return the existing ID silently and the other must issue exactly one report. Rebind the source slot, move the backing and invoke under new supplies. Check rejection of a foreign-owner operand, a `here` body offered as a stored field and a caller missing a required symbol through a renamed import. The [current commands](README.md#run-it) cover selected compositions, departures and capacity controls. Those runs alone do not establish this stronger compilation property.
 
-Library-defined composition can link into one executable, including a parser that composes its grammar in a lexical owner. An independent reader also has a data-only route when its existing domain interpreter understands the published graph and every primitive it uses. For example, a reader with integer division can interpret a new archive rule that divides report 171080 by 10,000 and obtain 17. Replacing the divisor or the composition is program data. A genuinely new opaque host primitive requires an implementation available to the reader. These two cases give a compatibility test for replacing the earlier native-sidecar plan with execution in the reader’s supported vocabulary. [Independent-reader study](../../papers/EffectfulLambda.md#can-one-prebuilt-interpreter-execute-another-programs-composed-actions)
+Library-defined composition can link into one executable, including a parser that composes its grammar in a lexical owner. An independent reader also has a data-only route when its existing domain interpreter understands the published graph and every primitive it uses. For example, a reader with integer division can interpret a new archive rule that divides report 171080 by 10,000 and obtain 17. Replacing the divisor or the composition is program data. A genuinely new opaque host primitive requires an implementation available to the reader. These two cases give a compatibility test for replacing the earlier native-sidecar plan with execution in the reader’s supported vocabulary. [Independent-reader study](../../papers/AlgebraicEffectsIsAllYouNeed.md#run-and-reopen-the-same-program)
 
 ### Image-local type references across two cfe executables
 
