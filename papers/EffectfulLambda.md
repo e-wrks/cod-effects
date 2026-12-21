@@ -5,53 +5,67 @@
 
 ## Abstract
 
-How far can we model the world through pure computation over immutable values? Within its domain, a value is fully identified by what it is. We call an entity an *Invaluable* when identifying it across observations requires a criterion supplied by the people building and using the model. A CoD far return shows how such a criterion governs an effect. Two games can award the same score through the same operation. Each score has its own destination, and cleanup can cancel delivery. A pure evaluator can account for every case once given the rule. We ask what authors gain when the rule can be expressed directly in the program they write together.
+To what extent can we model the world by pure computation over immutable values? A value is identified by what it is. To say that something has changed, we must recognize it as the same thing precisely where its observed values differ. We trace this judgment from a single observer to a rule that independent authors can share. We call an entity whose identity in a model depends on such a judgment an *Invaluable*. A mutable slot is the simplest example. A live return destination is a more revealing one. In CoD, two identical requests can end different games, and cleanup can prevent a score from arriving. Pure computation can describe these outcomes once we specify what must count as the same. We ask what authors gain by expressing that agreement directly.
 
 ## What makes an entity an Invaluable?
 
-There is no further question of *which seven* we mean in arithmetic. Within the semantics of the integers, equality settles identity. Referential transparency lets us replace a pure expression that evaluates to seven with seven wherever only its value matters.
+### In what sense does a value identify itself?
 
-Now give a bookkeeper two notices from a cash register. Each reports a payment of 100. Should the bookkeeper credit 100 or 200?
+How many sevens are there in `7 + 7`? There are two occurrences of a numeral. In the integers there is only one seven. No question remains about *which seven* the addition received on the left.
 
-In the [shop in CoD’s charter](https://github.com/e-wrks/cod-lang/blob/v0.7.1/design/Manifesto.md#1-业务意图是一等对象), a till resends a notice after losing an acknowledgment. One payment produced both notices. Two customers paying the same amount would also produce two notices. Even distinct message numbers leave the question open if the till assigns a fresh number on every transmission.
+This is the sense in which a **Value** is self-identifying. Within its domain, *what it is* settles *which one it is*. Referential transparency gives this idea a practical expression. We can replace a pure expression denoting seven by seven wherever its value is used. The resulting seven carries no trace of which expression supplied it.
 
-### Recognizing the same thing again
+What could seven *describe*? It might be a score, a count of games or the number assigned to a game. The integer alone settles none of this. Even a numeral describing an integer spans two domains. An interpretation connects a string of marks to a number. A pure function can express the interpretation. What makes it the right one for our purpose?
 
-Imagine that the cashier takes 100 from each of two customers. The first customer asks for a reprint. The reprint bears a new time and receipt number. Equal amounts can accompany distinct payments. Different receipts can concern one payment.
+### What has to stay the same for anything to change?
 
-“I have seen this amount before” and “I have seen this very payment before” express different judgments. We call the cognitive capacity exercised in the second **sameness identification**. It lets us follow one particular thing through changes in how it appears to us. We can get that judgment wrong even when our arithmetic is impeccable. Refunding the wrong customer would leave exactly the expected total in the till.
+Suppose I observe 17 and later 42. I have observed a difference. Have I observed a change?
 
-Suppose the cashier can identify each customer’s receipt and the bookkeeper can identify each ledger entry. Which entry should the bookkeeper reverse when the cashier asks for a refund? Swap the two receipt-to-entry assignments. Every receipt and every ledger entry stays exactly as it was. The same request now reverses the other payment.
+I can answer only if I can say *what* went from 17 to 42. If I read two different counters, both may have stood still. If I read the same counter twice, its reading changed. In saying that something changed I have already made a judgment of sameness.
 
-Both people can recognize their own records perfectly and still disagree about which records go together. They need a shared criterion for recognizing *the same payment* across their two accounts.
+We call the cognitive capacity to recognize something as the very thing encountered before **sameness identification**. It works in both directions. I can recognize one counter across different readings and distinguish two counters whose readings have always agreed.
 
-A designer can make that agreement executable. Within one business day, each till issues a fresh number for each payment, retains it on retries and reprints, and supplies it on a refund request. The bookkeeper uses the pair of till and payment number to find the corresponding entry.
+Let `a` and `b` be distinct mutable slots containing 17. Let `c` refer to one of them. Write 42 through `a` and read through `c`. I get 42 if I chose `a` and 17 if I chose `b`. Even before the write, the slots differed in what could happen through them. The slot has an identity independent of its present contents.
 
-The payment happened whether or not the two people agree. What their agreement establishes is how to recognize that payment *in the model*. This is the step from an individual cognitive capacity to a shared rule. A program can now apply the rule to cases its designer will never see.
+Now make both slots permanently immutable and allow only reads. If their contents agree, substituting one for the other preserves every permitted observation. In this model they can collapse to one value. What work would a further distinction between two entities do?
 
-We distinguish three roles in the model.
+Allow a caller to ask whether `c` refers to `a`, and the answer can differ even though the contents never will. We have given a relation an observable consequence of its own. Of course, granting a test for identity already assumes the very distinction we are trying to explain.
 
-- A **Value** is identified by what it is. Two notices can report the same amount.
-- An **Invaluable** is an entity whose identity in the model depends on an external act of identification. The participants specify what makes two notices refer to the same payment.
-- An **Effect** is what an operation does in an interaction. Posting the payment changes the balance. Posting it twice changes what the shop believes it has received.
-
-The same integer can state an amount or help identify a payment. Its role as an identifier comes from how people agree to use it. Copying the number onto a second receipt preserves the reference only if the till has honored that agreement. *Invaluable* is a term for this paper’s argument and adds no CoD declaration kind.
+**Change presupposes identity. Does identity presuppose mutability?** The harder question is whether the identity of an immutable entity can matter without anyone asking for it directly. To answer it we must look beyond the entity itself. What difference could substituting one for the other make *to someone else*?
 
 ### Who says it is the same world?
 
-Consider a pure transition function applied to a state and an operation.
+Consider a pure transition function.
 
 ```text
 step(w₀, op) = (w₁, answer)
 ```
 
-What entitles us to say that *the same world* has changed? The equation relates values. We could read them as two hypothetical worlds. We could also read them as successive states of one world. Putting the same identifier in both records gives us one more equality. We still owe an account of what that equality means.
+Neither value changes. What licenses us to say that *one world* has changed? We could read the values as descriptions of alternative worlds, or as successive states of one world. Even the subscripts express an interpretation we brought to the equation.
 
-A pure model can represent the relationship between the records just as readily as it represents each record. It can include the till’s numbering discipline, the ledger’s grouping rule and the entire history of notices. This makes the agreement precise enough to reason about. If the till restarts its counter at noon, two separate payments may acquire the same key. We can derive the collision by pure computation. We recognize the resulting undercount as an error because the participants agreed to count every actual payment once.
+If we say that an *interaction* took place, who was affected? How did the operation change what that participant could observe or do? Even framing the question commits us to identifying a participant across the situations we compare. What changes may be the participant’s relation to something that itself stays fixed.
+
+Put the same identifier in both records. We have gained an equality of values. Reuse the number for a new entity and the equality survives while the identification fails. An identifier can carry a judgment of sameness from one computation to another. What gives it that authority?
+
+<a id="recognizing-the-same-thing-again"></a>
+
+### Recognizing the same thing together
+
+Set aside how a subject recognizes its own continuity. Grant two observers the ability to track a pair of counters over time. One calls them `a` and `b`, the other `x` and `y`. Every reading so far has been 17. Does `a` refer to `x` or `y`?
+
+Either correspondence preserves each observer’s entire history of readings and judgments of sameness. Yet if the first writes 42 through `a`, one correspondence predicts that the second will read 42 through `x`. The other predicts 17.
+
+Here the argument is holistic in a specific sense. The two individual accounts together leave a joint prediction undetermined. What is missing is a relation between perspectives. The observers might discover it by interacting. Two designers might stipulate it when they decide what their respective programs will share. A pure model can represent either correspondence. Choosing which one it must preserve requires a judgment about the world being modeled.
+
+We call an entity an **Invaluable** when its identity in the model depends on an external judgment of what counts as the same. The judgment belongs to the people who design and use the model. Agreement cannot make two physical counters one. It establishes the criterion by which the participants will recognize an entity in their model.
+
+An **Effect** is what an operation does to the participants in an interaction. A write changes what another participant can read. A far return changes who can continue.
+
+Could we encode the agreement as a value? Certainly. An immutable table recording that `a` and `x` designate one slot would do. Its equality as a table is settled by its entries. Its correctness as an account of what the two observers share can be challenged by a single write. This is why the distinction survives representation by values. It concerns the roles things play in a model and adds no declaration kind to CoD.
 
 ## What does β-reduction substitute?
 
-A mutable slot exposes both directions in which identity and contents can come apart. Two counters reading 17 can be distinct. One counter can read 17 and later 42. We can tell which counter a borrower received without asking whether two references are identical. Write through the original binding and let the borrower read again.
+One caller can hold both perspectives. It can retain its original access to a counter and receive a loan from a function. Do the two paths still lead to the same slot after the function returns?
 
 A [CoD experiment](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7842277702) returned a saved reading and a readonly loan of the same regional Cell in one result. Here is the caller in [CoD v0.7.1 notation](https://github.com/e-wrks/cod-lang/blob/v0.7.1/spec/Source.md#numeric-inference-and-text-literals).
 
@@ -103,7 +117,9 @@ Keep the two additions and vary only the supplied body. The language rules predi
 
 The last row is a [far return](https://github.com/e-wrks/cod-lang/blob/v0.7.1/docs/Glossary.md#calling-a-supplied-body). The single-brace body returns from the particular invocation of `demo` that supplied it. Forwarding the body through another synchronous helper preserves that destination.
 
-Here seven is the Value, the live return destination is the Invaluable and the far return is the Effect. Three control instructions could distinguish the rows. To see why even the *same* instruction needs a criterion of identity, let two invocations of one procedure be active together.
+Here seven is the Value, the live return destination is the Invaluable and the far return is the Effect. Where is the mutability in this example? The link from the supplied body to its return destination stays fixed throughout the call. Its identity matters because substituting a different destination changes who gets to continue. No one needs to compare the destinations or write into them. The observable change is in the work that remains to be done.
+
+Three different control instructions distinguish the rows. To see why even the *same* instruction needs a criterion of identity, let two invocations of one procedure be active together.
 
 ## One operation, two live destinations
 
@@ -180,7 +196,7 @@ The advantage we claim for this construct is local reasoning. The library author
 
 CoD’s [first principles](https://github.com/e-wrks/cod-lang/blob/v0.7.1/design/Manifesto.md#核心原则) start with how people already agree on the work and reason about its consequences. For the game, the rule a player and a designer can discuss is simple. A win ends the game being played. Closing the window leaves the application, however many games are nested inside it.
 
-As with the payment, the two authors have to mean the same thing by *this game*. The game author writes the relationship once in `effect @endGame = (score) => { return score }`. Each execution of that line establishes the particular destination. The input author requests the exit without knowing the nesting depth. The [intervening helper](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/Relay.cod) simply calls the input procedure. It has no game identifier to forward and no special outcome to unpack. Its incoming requirements still have to be met.
+The game author and the input author have to mean the same thing by *this game*. The game author writes the relationship once in `effect @endGame = (score) => { return score }`. Each execution of that line establishes the particular destination. The input author requests the exit without knowing the nesting depth. The [intervening helper](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/game-exits/Relay.cod) simply calls the input procedure. It has no game identifier to forward and no special outcome to unpack. Its incoming requirements still have to be met.
 
 A pure evaluator could keep a table of installations, represent each destination by an integer and interpret `pending_return(d, 42)` against a stack of cleanup obligations. Consistently rename its private integers and the same callers still receive the same scores. Keep every integer but redirect the inner installation to the outer destination and the outer game loses its next move. The model succeeds when it preserves the relationship the authors agreed on.
 
@@ -188,7 +204,7 @@ Our engineering hypothesis is that expressing this relationship directly lowers 
 
 ## Conclusion
 
-The bookkeeper counts payments. The borrower reads the original counter. The player ends the current game. In each case the people who understand the work can say what counts as the same entity and what should happen to it. A designer can turn that judgment into a rule that an execution applies.
+A difference between values becomes evidence of change only when we can say what remained the same. A mutable slot makes that dependence easy to see. A far return goes further. Two identical requests can have different consequences solely because they belong to different live invocations. The authors must agree on whose invocation counts, even if their programs never exchange a name for it.
 
 Effectful λ-application brings Values, Invaluables, and Effects together. One call can deliver a saved reading alongside access to the counter. Another can leave its supplier altogether. Pure computation can describe both once the model says what must remain the same through change.
 
