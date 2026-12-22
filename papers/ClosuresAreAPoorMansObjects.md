@@ -4,7 +4,9 @@
 
 ## Abstract
 
-Can a library run a caller’s code against the caller’s local state without a closure value? For a synchronous `here` callback in CoD¹, direct lexical access suffices while the supplying invocation and the owners it borrows from remain live. We show that a forwarding call can retire before the callback runs. When work must outlive the supplier, its retained state needs an explicit owner. This separates three responsibilities. Objects encapsulate state, a joint operation defines how the participants work together, and the caller supplies the dynamic bindings their contract requires. In one experiment, doubling a stored amount and applying the same operation twice give identical answers. Observing the calls distinguishes the two programs. We argue that a CoD¹ implementation should expose these decisions independently.
+**Control never escapes. State can.** In CoD¹, a `here` callback can return from the invocation that supplied it. It cannot keep that return destination alive after the invocation ends. We show how direct lexical access lets a library forward the body and call it twice without a closure value, even after the forwarding call has retired.
+
+What can the library keep for the next call? State can outlive the supplier when an explicit owner keeps it alive. Objects encapsulate state, a joint operation defines how the participants work together, and the caller supplies the dynamic bindings their contract requires. In one experiment, doubling a stored amount and applying the same operation twice give identical answers. Observing the calls distinguishes the two programs. We argue that a CoD¹ implementation should expose these decisions independently.
 
 ## Which call has to stay alive?
 
