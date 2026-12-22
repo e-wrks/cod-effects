@@ -1,0 +1,143 @@
+# cod-booter --check-declarations papers/examples/CommitNotice.cod
+# cod-booter --run papers/examples/CommitNotice.cod
+# For factory, inline and shared selection, expect counts 2 2 2.
+# Rolling back the second registration gives 1 1 1. Check recipients inside replay.
+default UInt64
+using symbol "std:io" @print
+using "cod/operators" { Eq, (==) }
+
+enum Registration:UInt8 { Factory, Inline, Shared }
+region Store {}
+cap Mail {}
+
+# Like Python's sent.append, this records names without sending real mail.
+# The observer checks each name before the next delivery overwrites it.
+data Deliveries { last:String, count:UInt64 }
+data Selection { recipient:String }
+data Notice[owner G] { ref log:Deliveries, ref selection:Selection }
+
+proc send(log:Deliveries in G, recipient:const String in G) -> UInt64 ∀[const owner G] {
+    log.last = recipient
+    log.count <-:+ 1
+    return 1
+}
+
+proc send_current(log:Deliveries in G, current:Selection in G) -> UInt64 ∀[const owner G] {
+    return send(log, current.recipient)
+}
+
+proc (Notice in G).(())() -> UInt64 ∀[const owner G] {
+    return send_current(self.log, self.selection)
+}
+
+# Only entries up to size are pending. The stateless placeholder never runs.
+Mail::functor empty() -> UInt64 { return 0 }
+data Transaction[owner G] {
+    action first:[-> UInt64] with Mail in G,
+    action second:[-> UInt64] with Mail in G,
+    size:UInt64
+}
+
+proc on_commit(tx:Transaction in G, action cb:[-> UInt64] with Mail in G) -> void ∀[owner G] {
+    assert tx.size < 2
+    tx.size <-:+ 1
+    if (tx.size == 1) {
+        tx.first = cb
+        return
+    }
+    tx.second = cb
+    return
+}
+
+proc make_callback(log:Deliveries in G, recipient:const String in S)
+    -> action[-> UInt64] with Mail in G ∀[owner G, const owner S] {
+    ref target = make Selection in G { recipient = make String(recipient) in G }
+    action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
+    return callback
+}
+
+proc register(tx:Transaction in G, log:Deliveries in G, inline:bool) -> void ∀[owner G] {
+    for (recipient in ["Jo", "Lin"]) {{
+        if (inline) {{
+            ref target = make Selection in G { recipient = make String(recipient:String) in G }
+            action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
+            on_commit(tx, callback)
+        }} else {
+            on_commit(tx, make_callback(log, recipient))
+        }
+    }}
+}
+
+# The caller supplies one selection shared by all the pending notices.
+proc register_shared(tx:Transaction in G, log:Deliveries in G, current:Selection in G) -> void ∀[owner G] {
+    for (recipient in ["Jo", "Lin"]) {{
+        current.recipient = make String(recipient:String) in G
+        action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = current }
+        on_commit(tx, callback)
+    }}
+}
+
+proc commit(here observed() -> void, tx:Transaction in G) -> UInt64 ∀[owner G] {
+    val pending <- tx.size
+    tx.size <- 0
+    if (pending == 0) { return 0 }
+    val sent <- tx.first()
+    observed()
+    if (pending == 2) {
+        sent <-:+ tx.second()
+        observed()
+    }
+    action noop in G = empty
+    tx.first = noop
+    tx.second = noop
+    return sent
+}
+
+proc rollback_last(tx:Transaction in G) -> void ∀[owner G] {
+    assert tx.size == 2
+    action noop in G = empty
+    tx.second = noop
+    tx.size <- 1
+    return
+}
+
+func same(a:const T in L, b:const T in R) -> bool ∀[T, Eq[T], const owner L, const owner R] {
+    return a == b
+}
+
+proc replay(mode:Registration, reject_last:bool) -> void {
+    own region store:Store <- make region {}
+    ref log = make Deliveries in store { last = make String("") in store; count <- 0 }
+    action noop in store = empty
+    ref tx = make Transaction in store { first = noop; second = noop; size <- 0 }
+    val shared <- mode == (Shared:Registration)
+    if (shared) {{
+        ref current = make Selection in store { recipient = make String("") in store }
+        register_shared(tx, log, current)
+    }}
+    else { register(tx, log, mode == (Inline:Registration)) }
+    assert tx.size == 2
+    assert log.count == 0
+    if (reject_last) { rollback_last(tx) }
+    val count <- 0
+    val sent <- commit(() => {{
+        count <-:+ 1
+        assert log.count == count
+        if (shared || count == 2) { assert same(log.last, "Lin") }
+        else { assert same(log.last, "Jo") }
+    }}, tx)
+    assert count == sent
+    if (reject_last) { assert sent == 1 }
+    else { assert sent == 2 }
+    assert tx.size == 0
+    val repeated <- commit(() => {{ (count <-:+ 1):void }}, tx)
+    assert repeated == 0 && count == sent && log.count == sent
+    behave @print(count)
+}
+
+replay(Factory:Registration, false);
+replay(Inline:Registration, false);
+replay(Shared:Registration, false);
+replay(Factory:Registration, true);
+replay(Inline:Registration, true);
+replay(Shared:Registration, true);

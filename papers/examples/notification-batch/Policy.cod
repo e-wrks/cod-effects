@@ -1,0 +1,13 @@
+"""The two messages are in one channel and already due for this recipient."""
+default {}
+
+export enum Topic:UInt8 { Tools, Design }
+export enum Plan:UInt8 { Skip, First, Second, Together, Separate }
+
+export data Pending { recipient:String, first:Topic, second:Topic }
+export data Reads { first:bool, second:bool }
+
+export knowhow Digest[B,R] {
+    export func plan(batch:const B in G, seen:const R in S) -> Plan
+        ∀[const owner G, const owner S]
+}
