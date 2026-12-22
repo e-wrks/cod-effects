@@ -10,6 +10,6 @@ This paper will argue for keeping OO encapsulation in the engineering of machine
 
 ## First case to settle
 
-Use the [shared tariff and its private duplicate](ClosuresAreAPoorMansObjects.md#the-next-caller-really-does-arrive-tomorrow). Both initially admit a fare of 80. After a correction from 100 to 70, only the shared tariff rejects it. What evidence would let an independent checker reject the duplicate before either program runs?
+Use the [shared tariff and its private duplicate](examples/FareChecks.md#the-next-caller-really-does-arrive-tomorrow). Both initially admit a fare of 80. After a correction from 100 to 70, only the shared tariff rejects it. What evidence would let an independent checker reject the duplicate before either program runs?
 
 The [CoD² research plan](https://github.com/e-wrks/cod-lang/blob/main/design/ComprehendOnDemand.md#先证明消解闭包保留了什么) calls for an account of each free binding, its read time and its lifetime. A formal statement of the rule, the translation and a checkable preservation argument remain open.

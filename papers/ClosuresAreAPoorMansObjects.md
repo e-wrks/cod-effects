@@ -6,186 +6,167 @@
 
 **Control never escapes. State can.** When state escapes, represent it with objects the machine can track and use directly.
 
-Why ask a programmer to name the objects behind a reusable calculation when a closure can express it in one line? Consider a fare search. Tomorrow’s search must see corrections to the selected tariff, start a fresh total and use the fee set by the operator on duty. A correct price today tells us little about which of those promises will hold tomorrow.
+A library accepts a callback. The caller supplies a replacement. What makes the next event reach the replacement? On Bluesky’s web client the scroll-to-top button appeared when the reader scrolled down and stayed on screen when the reader scrolled back up. The library had updated the handler. The browser still reached the first render through a closure.
 
-CoD¹ lets a library borrow a caller’s live state through a `here` callback. The caller can see from the interface that the library cannot keep the body for tomorrow. For work that survives, CoD¹ asks the author to make the retained state and its owner explicit. What does that extra work buy? Following one stored reference explains why a saved search missed a correction. Tracing one operation exposes a duplicate adjustment even when every price agrees with the approved calculation. These are the checks a reviewer needs before deciding what to change.
+We follow the update and the event through the application and its library, then run the web listeners with three scroll events. Two repairs work for different reasons. Keeping the first listener defeats one of them. That difference motivates CoD¹’s division of labor. A `here` callback gives a library direct access to a live caller’s bindings. Anything needed after that caller returns needs an explicit home. A CoD¹ counterexample shows precisely what this buys a maintainer. The choice of which state to read becomes visible in a reference assignment. Both choices pass lifetime checking.
+
+## The button that stayed on screen
+
+Consider the [bug Bluesky worked around in November 2023](https://github.com/bluesky-social/social-app/commit/8d7475c13069f99170b40d696a7371c94020ef46). You find [Bluesky’s scroll handler](https://github.com/bluesky-social/social-app/blob/487d871cfd89948f4db9944c4bb414d268a56537/src/lib/hooks/useOnMainScroll.ts#L24-L92). Its rule fits in two lines. Here `shown` stands for `isScrolledDown` and `height` for the window height.
+
+```js
+if (!shown && y > height) show()
+else if (shown && y < height) hide()
+```
+
+Scroll down past one window. The button appears. That establishes that a scroll reached the handler and that the setter worked. Now scroll back to the top. For the second branch to run, the handler must read `shown` as true. **Where does that read go?**
+
+In the very same function, `startDragOffset.value` can change on every web scroll. A handler from the first render can follow that shared object and see the latest offset. The Boolean belongs to a particular render. A new render supplies a new binding and a new handler. Logging the Boolean in the component can show true while logging it in the scroll handler still shows false. Both logs can be accurate.
+
+### Follow the write, then start over at the event
+
+[Bluesky’s lockfile](https://github.com/bluesky-social/social-app/blob/487d871cfd89948f4db9944c4bb414d268a56537/yarn.lock) selects Reanimated 3.4.2. Its [scroll hook](https://github.com/software-mansion/react-native-reanimated/blob/3.4.2/src/reanimated2/hook/useAnimatedScrollHandler.ts#L42-L76) wraps the application’s handlers in a dispatcher called a *worklet*. On a rebuild, [`useEvent`](https://github.com/software-mansion/react-native-reanimated/blob/3.4.2/src/reanimated2/hook/utils.ts#L37-L49) keeps the handler object and calls `updateWorklet`. Inspect its `worklet` field after the update and you will find the new dispatcher. A test of that field would pass.
+
+Start instead at [the component that supplies the web listener](https://github.com/software-mansion/react-native-reanimated/blob/3.4.2/src/createAnimatedComponent.tsx#L709-L720). It reads the entry for the event name. The [constructor](https://github.com/software-mansion/react-native-reanimated/blob/3.4.2/src/reanimated2/WorkletEventHandler.ts#L5-L43) built that entry by passing the original dispatcher to `jsListener`. The returned closure remembers the argument to that call. Assigning to a field on the object leaves the argument alone.
+
+```text
+After the button appears
+
+updateWorklet  →  object.worklet             →  dispatcher₁  →  onScroll₁  →  true
+next scroll    →  object.listeners.onScroll  →  dispatcher₀  →  onScroll₀  →  false
+                   (closure from jsListener)
+```
+
+The two paths fork **inside the same object**. The listener keeps a dispatcher, the dispatcher keeps a handler collection, and one handler keeps the first render’s Boolean. All of them are live. The missing operation is the one that would reconnect delivery to the update. [A reduced upstream report](https://github.com/software-mansion/react-native-reanimated/issues/5360) also describes stale captures on the web. We consider only the web path.
+
+### How a library detail became an application convention
+
+[Bluesky introduced a web wrapper](https://github.com/bluesky-social/social-app/blob/8d7475c13069f99170b40d696a7371c94020ef46/src/lib/hooks/useAnimatedScrollHandler_FIXED.web.ts#L4-L44). It used closures again. This time even the oldest forwarding function could reach a shared reference. Once the effect updated `current`, the next call went to the new configuration. The wrapper had to forward five kinds of events, including drag and momentum events.
+
+For a screen author, correctness now depended on **where a familiar hook was imported from**. The library and the wrapper both exported `useAnimatedScrollHandler`. Profile lists and feeds still imported it directly from the library. The [December repair](https://github.com/bluesky-social/social-app/commit/8929ff526fa7f81c23decaf05898f396e5fe0de9) changed those imports and gave the wrapper the conspicuous name `useAnimatedScrollHandler_FIXED`. A reviewer could read every line of the visibility rule and miss the difference between two screens.
+
+[Reanimated’s revised web class](https://github.com/software-mansion/react-native-reanimated/blob/5c7bcd1482bbc5e6ffe4284c616a7e2d26863d2f/src/reanimated2/WorkletEventHandler.ts#L94-L129) takes another route. Each update rebuilds the listeners. A consumer that reads the new entry gets a new closure. What happens to a consumer that kept the old entry? This matters when deciding whether it is safe to cache a listener. Bluesky eventually [removed its wrapper and changed the imports again](https://github.com/bluesky-social/social-app/commit/133bc2921ed9beaafa111afca2404722201f037f).
+
+## A scroll that reveals the fault before the button does
+
+Set the window height to 600 and deliver offsets **700, 600, 100**, completing each update before the next event. At 700 the button should appear. At exactly 600 neither branch should fire. At 100 it should disappear. That middle event gives us a way to observe a wrong read while the display is still right.
+
+[ScrollListener.mjs](examples/ScrollListener.mjs) runs the two library versions’ own `jsListener` and web handler code. It models the application guard, successive renders, the dispatcher, the wrapper’s forwarding and the view’s choice of listener. After each update the script verifies that the object’s `worklet` field holds the new dispatcher. Each digit records hidden (`0`) or visible (`1`). The middle column of results lists only requests actually made.
+
+| Delivery path | Handler reads | Requests | Display after each event |
+| --- | --- | --- | --- |
+| Original web class | `000` | `1` | `111` |
+| Original class, keep the first entry and forward through `current` | `011` | `10` | `110` |
+| Revised class, read the entry again | `011` | `10` | `110` |
+| Revised class, deliberately keep the first entry | `000` | `1` | `111` |
+
+The last row changes only the consumer. Rebuilding a table cannot replace a function somebody has already taken out of it. Forwarding through a shared reference works even through the first listener. These repairs agree on the screen when the view refreshes its listener, yet give different answers to the maintainer’s caching question.
+
+<details>
+<summary>Reproduce the four rows from the repository root</summary>
+
+We used Node.js 26.15.1 and the GitHub CLI. The script checks both source files against their SHA-256 digests before loading the relevant lines, strips TypeScript types and selects the web path. It runs without a browser, React scheduling or native registration. The last row is a deliberate counterexample. We make no claim that the revised component caches the first listener.
+
+```sh
+dir=$(mktemp -d)
+old=6badd355d49b65efe70c39da29e27e54c8456bc7
+new=5c7bcd1482bbc5e6ffe4284c616a7e2d26863d2f
+for rev in "$old" "$new"
+do
+    gh api -H 'Accept: application/vnd.github.raw+json' \
+        "repos/software-mansion/react-native-reanimated/contents/src/reanimated2/WorkletEventHandler.ts?ref=$rev" > "$dir/$rev.ts"
+done
+node papers/examples/ScrollListener.mjs "$dir/$old.ts" "$dir/$new.ts"
+```
+
+</details>
 
 ## Which call has to stay alive?
 
-A fare search visits 80 and then 95. The caller wants a running total. The library knows how to enumerate fares. Why should it have to know how the caller keeps accounts?
+Should a CoD¹ port make the browser take a `here` callback? The first scroll may arrive long after registration returns. A `here` parameter would give the browser no right to keep the body that long. A registration needs a lasting reference to the view and a way to deliver an event to it. **Inside one delivery**, however, the situation reverses. The visibility rule can ask the caller to show or hide the button and finish before that caller returns. Why allocate a second object just to let the rule make that request?
 
-The caller could allocate a counter object, give the library a reference and arrange for the counter to stay live. But the caller already has a place for the sum, and the last addition must happen before the caller delivers its answer. If the library can promise to finish with the body in time, the caller can keep the counter local.
+[ScrollButton.cod](examples/ScrollButton.cod) models a view with two frames, one hidden and one visible. The view owns both. Its `current` reference selects the displayed frame. Each delivery gets a fresh `request` body that can update the view directly. The trace records reads, requests and the displayed state.
 
 ```cod
-default UInt64
-
-proc total() -> UInt64 {
-    val sum <- 0
-    defer { behave @print(3) }
-    return relay((fare) => {{
-        sum <-:+ fare
-        return sum
-    }})
+proc deliver(here request(visible:bool) -> void, frame:const Frame in G, y:UInt64)
+    -> void ∀[const owner G] {
+    trace(10, frame.visible)
+    if (!frame.visible && y > @height) { request(true) }
+    else if (frame.visible && y < @height) { request(false) }
 }
 ```
 
-This is the familiar use of a closure. The author writes a body next to the variable it uses, then hands the body to someone else. Both visits must update **the same slot in this invocation of `total`**. A fresh copy initialized to zero for each visit would yield 95 on the second visit. A global accumulator could mix two searches.
-
-CoD¹ calls the mechanism [direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access). Here is the rest of the call chain in [HereLifetime.cod](examples/HereLifetime.cod).
+The replay starts with `selected` referring to the first frame. Here is the caller’s loop body. The library supplies the offsets synchronously so that we can run both choices on the same input.
 
 ```cod
-proc relay(here visit(fare:UInt64) -> UInt64) -> UInt64 {
-    defer { behave @print(1) }
-    effect return scan(visit)
-}
-
-proc scan(here visit(fare:UInt64) -> UInt64) -> UInt64 {
-    defer { behave @print(2) }
-    behave @print(visit(80))
-    return visit(95)
-}
+offsets() (y) => {{
+    if (!keep_first) { (selected = screen.current):void }
+    deliver(selected, y) (visible) => {{
+        trace(20, visible)
+        if (visible) { (screen.current = shown):void }
+        else { (screen.current = first):void }
+    }}
+    trace(30, screen.current.visible)
+}}
 ```
 
-The relay forwards `visit` and retires. Its cleanup prints 1 **before the first visit**. The scanner calls the body twice. The first call returns 80 to the scanner, which prints it. The second returns 175. The scanner and supplier clean up in that order, printing 2 and 3. The client prints 175.
-
-**A callback can outlive a forwarding call. It cannot outlive the invocation that supplied the body.** At each invocation the original supplying activation, the slots the body uses, their owners and the applicable control destinations must still be live. A recursive call to the same declaration would be a different activation. Passing the body through a compatible `here` parameter preserves that association. It grants no right to prolong it. [CoD v0.7.2 callable selection and storage](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage)
-
-## Move one word up the call chain
-
-Move `effect` from `return scan` in `relay` to `return relay` in `total`. Ordinary `return` evaluates its operand while the current invocation is live. [Explicit tail transfer](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/ResultsAndCleanup.md#explicit-tail-transfer) prepares the call, settles cleanup and retires the transferring invocation before entry. This time the departing invocation owns `sum`. The very first addition would need a slot whose lifetime has ended.
-
-| Independent edit to the program | Observation | What the caller learns |
-| --- | --- | --- |
-| As printed | `1 80 2 3 175` | The body survives retirement of the relay. |
-| Use `return scan(visit)` in the relay | `80 2 1 3 175` | Keeping the relay live changes cleanup order even when the total agrees. |
-| Use single braces around the supplied body | `1 2 3 80` | The first `return sum` leaves `total`. The scanner never prints a reply or visits 95. |
-| Move `effect` from the relay to the supplier | Rejected at `relay` | Entering after cleanup would require the retired supplier. |
-
-The original experiment used the [checked CoD booter](https://github.com/e-wrks/cod-seed/tree/47b5362961be71025755dbc3dc0d28f429e4940a) on Linux x86-64. We reproduced the traces and rejections on a development build with [`default UInt64`](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Source.md#numeric-inference-and-text-literals) in the fare programs. From the repository root, check each variant separately and run the accepted ones.
+Run the program from the repository root. The development booter accepted both paths. The tens digit identifies a read (`1`), a request (`2`) or the display (`3`). The units digit gives the Boolean.
 
 ```sh
-cod-booter --check-declarations papers/examples/HereLifetime.cod
-cod-booter --run papers/examples/HereLifetime.cod
+cod-booter --check-declarations papers/examples/ScrollButton.cod
+cod-booter --run papers/examples/ScrollButton.cod
 ```
 
-The last variant failed declaration checking with “cannot prove this call can enter after cleanup of the transferring invocation”. Leaving both calls as transfers also failed, even after replacing the addition and return in the body with just `return fare`. The diagnostic establishes refusal of this transfer. It cannot tell us whether the checker distinguished the particular read of `sum`. The contract rules out the original transfer independently.
+| State selected at delivery | 700 | 600 | 100 |
+| --- | --- | --- | --- |
+| Keep the first frame | `10 21 31` | `10 31` | `10 31` |
+| Read `screen.current` | `10 21 31` | `11 31` | `11 20 30` |
 
-The single-brace case shows why keeping the bits of `sum` would solve only half the problem. Suppose the scanner queued the body and returned. After `total` delivered its answer, where would `return sum` deliver a replacement? Even a separately allocated cell cannot supply a second live return destination. Changing to double braces makes the return local to the callback. It leaves the lifetime of `sum` unchanged. [Two live destinations](EffectfulLambda.md#one-operation-two-live-destinations)
+At 600 we can point to the fault before the missing hide request. In the first row, `selected.visible` is false and `screen.current.visible` is true. The read and write use different references. Rebinding `selected` on entry repairs the discrepancy. Both branches already supply a fresh request body on every event.
 
-## Is this a closure?
+### Is this a closure?
 
-A [closure](https://github.com/e-wrks/cod-lang/blob/main/docs/Glossary.md#closure) pairs code with bindings from its defining environment. If the question is how `scan` can run somebody else’s code against somebody else’s `sum`, **`here` is CoD¹’s solution to that closure problem**. The caller supplies the body and the live context in which its names and exits have meaning. If the question is what value `scan` received that it can put away for tomorrow, the answer is none. CoD¹ excludes closure values.
+A [closure](https://github.com/e-wrks/cod-lang/blob/main/docs/Glossary.md#closure) pairs code with bindings from its defining environment. How does `deliver` change the caller’s view without knowing where the caller keeps it? **`here` is CoD¹’s solution to that closure problem.** The body can use `screen`, `shown` and `first` directly. A library can forward the body through a compatible `here` parameter. It cannot store a closure value for the next event. [Direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access)
 
-Imagine a library upgrade that starts queuing visitors to run after the scanner returns. How would the author of `total` discover the change? A promise buried in the original loop would send the author back to read the replacement. The `here visit` parameter makes the lifetime promise part of the interface. The library can change the loop, forward the visitor or retire an intermediary. To offer delivery after the supplier returns, it needs a different interface. The caller gets a chance to decide what the queue may keep.
+Which caller matters if the library forwards the request? In the [forwarding experiment](examples/FareChecks.md#which-call-has-to-stay-alive), a relay retires before a scanner calls a body twice. The body still adds 80 and 95 to the same local slot in its supplier. Moving the retirement up one call would destroy that slot before the first addition. The booter rejects the transfer. It also rejects a variant that drops the read, so the diagnostic alone cannot establish which dependencies it distinguished.
 
-There is a limit to what the caller learns. A `here` parameter alone allows zero, one or several calls. A scanner that omits the second seat can respect every lifetime rule and still give the wrong total. The promise to visit each seat exactly once belongs to the scanner. [Direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access)
-
-### Why leave closure values out?
-
-A language with closures can give a parameter a nonescaping contract too. That would solve the immediate problem just as well. A language with escaping closures also gives the booking desk an attractive way to package a search for tomorrow. The author can write the predicate once, close it over the selected tariff and hand it to a client.
-
-Now suppose the desk must identify every search affected by a correction **before** publishing it. Calling a predicate on sample fares tells us which prices it accepts today. Even trying every fare cannot distinguish two rules that currently read equal ceilings from different places. An opaque object has the same limitation.
-
-The desk needs to inspect the dependency. It already has to track which catalog records refer to the same tariff, who can change it and how long each reference is valid. If a saved search records its selection as an ordinary typed edge, the same inspection can include the search. A second way to retain an environment would have to make those dependencies equally accessible to the editor. CoD¹ keeps one way to represent them and lets `here` handle the cases that need no saved environment. [CoD¹ language model](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction)
-
-## The next caller really does arrive tomorrow
-
-The booking desk asks for a saved search that follows corrections to the tariff selected today, even if the desk switches to another tariff. A customer holding a fixed quote has a different promise. Their ceiling must survive a correction unchanged. A third customer asks for the limit in force when they travel. All three predicates can accept exactly the same fares today.
-
-Where would a reviewer look to find out which promise a saved search makes? Start with what [the builder](examples/FarePolicy.cod) puts in the catalog.
-
-```cod
-slot = make Tariff in g { maximum <- 100 }
-quote = make Quote in g { maximum <- g.slot.maximum }
-live = make Live in g { tariff = g.slot }
-current = make Current in g {}
-```
-
-The quote holds bits. The live rule holds an edge to the same tariff in g. The last node has no fields. Its interpreter reads the current `@limit`. The builder returns the owning region. The search can now run with a fresh callback and a fresh total.
-
-Try a change that looks harmless at construction. Give the live rule a private tariff initialized with the same ceiling.
-
-```cod
-live = make Live in g { tariff = make Tariff in g { maximum <- g.slot.maximum } }
-```
-
-Run `cod-booter --run papers/examples/FarePolicy.cod` before and after replacing that one line. The [complete trace](AlgebraicEffectsIsAllYouNeed.md#one-mutation-three-answers) compares lexical and regional reads with the same inputs. In both programs the slot is switched to a second tariff. The original ceiling is then edited from 100 to 70.
-
-| Offers from the live rule | After the slot switches | After the original tariff changes |
-| --- | --- | --- |
-| Edge to the selected tariff | 80, 95 | None |
-| Edge to a private duplicate | 80, 95 | 80, 95 |
-
-Both versions compiled and ran. The first disagreement occurs at the fifth number of the second group, which changes from `0` to `8095`. The experiment observes sharing through a write. It cannot establish general graph identity from outputs alone.
-
-Suppose the desk finds that the saved search still offers 80. A reviewer can follow `live.tariff` and ask whether the correction and the search reached the same object. Finding a private duplicate explains the stale offer without inspecting the traversal. The fixed quote is supposed to keep the old ceiling. A repair that changed every snapshot to a live reference would break a promise to the second customer.
-
-A closure can make the same distinctions by capturing the value, the selected object or a way to look up the current limit. CoD¹ pays for named receivers and construction code so that the desk can inspect those relationships with the same operations it uses for the rest of the catalog. For a rule used only during one scan, that cost would buy little. Direct lexical access covers that case.
+Each call requires the original supplying invocation, the slots and owners the body uses, and its control destinations to remain live. Preserving a slot alone would leave a nonlocal `return` with nowhere to go once its supplier had returned. Changing a synchronous helper to queue the same body for use after its supplier returns would therefore require a new interface. That is the point at which the caller must decide what survives. [Cleanup and return controls](examples/FareChecks.md#move-one-word-up-the-call-chain) · [Callable selection and storage](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage)
 
 ## Where OOP, OsOP and COP meet
 
-The desk now requires **one adjustment per ticket**. The adjustment is 100 and the operator’s fee is 3. A ticket costs 103. After a revision, the price rises to 203. Did someone approve a new adjustment of 200, or did the system apply the old one twice? A third possibility is that the operator changed the fee to 103.
+Suppose a maintainer sees the button at offset 100. Is the listener stale, did the rule change, or is the window shorter than expected? Append `visit(50)` after `visit(100)` in `offsets`. We ran each change separately. The last two rows use `replay(false)` so that each delivery reads the current frame.
 
-Those explanations call for different remedies. The first sends us to the stored rate, the second to the calculation and the third to the operator on duty. What would allow the desk to investigate each without reconstructing the whole search?
-
-In [Later.cod](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/cap-operations/Later.cod), a factory knows the adjustment before any operator installs a fee. The same plan must serve several fee schedules.
-
-```cod
-cap Fee extends Ordinary { val @fee:UInt64 }
-Fee::functor readNote() -> UInt64 { return Fee::@fee }
-data Body { extra:UInt64 }
-const proc Body.(())(n:UInt64) -> UInt64 { return n + self.extra }
-data Plan[owner G] { action read:[-> UInt64] with Fee in G }
-```
-
-The factory connects them in a region g.
-
-```cod
-Fee::action message = make Body in g { extra <- 100 }
-action note = readNote >>= message
-plan = make Plan in g { read = note }
-```
-
-### OOP encapsulates state
-
-To check the rate, follow the plan to the `Body` receiver. The field `extra` holds 100. Its call operator adds that amount to its input. This is the local job of **Object-Oriented Programming (OOP)**. An author can explain the adjustment using one object and its operation, without knowing how the operator obtains a fee.
-
-The factory returns the region g. The plan’s typed action field `read` retains an edge to the composed receiver in that owner. The client can reach the same calculation after the factory’s local names `message` and `note` have disappeared. The owner answers how long the calculation is available. A field containing 100 still leaves open how many times the calculation uses it. [Callable selection and storage](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage)
-
-### OsOP expresses the joint behavior
-
-To check for a duplicate adjustment, follow the composition. In `readNote >>= message`, the author chooses to read the fee first and pass it to the adjustment. A second `>>= message` would apply the same receiver again. A reviewer who counted objects would still find just one `Body`.
-
-**Objects-Oriented Programming (OsOP)** lets a third author supply the rule for working together. The `Monad` declaration names `>>=`. The implementation that `Fee` inherits from `Ordinary` builds a receiver that invokes the first action once, passes its successful result to the second and skips the second on failure. The library can implement this rule as a method of the receiver it builds. The fee reader can then serve another calculation, and the adjustment can accept another source, without either author adding a method for each new pairing. [Composition under a cap](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Monad.md#capabilities-for-composition)
-
-### COP connects the calculation to this invocation
-
-To check the third explanation, ask which fee was in force for that ticket. Saving the first operator’s fee in the plan would leave the next shift charging the old rate. Rebuilding every plan at each shift change would make every user of the fee responsible for keeping it current.
-
-**Capability-Oriented Programming (COP)** lets the client change the supply once around the work of that shift. The cap `Fee` bounds which effect symbols the action may require. The caller must cover that ceiling. When the reader asks for `Fee::@fee`, it reaches the active installation. The client installed 3, used 7 in a nested scope and called again after that scope ended. One plan gave **103, 107, 103**. A stale fee would be visible on the second or third call. [Invocation requirements](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#head-prerequisites-and-implementation-environments) · [OsOP & COP](OsOP.md#what-survives-in-the-regular-compiler)
-
-### Three ways to get 203
-
-Can a second price settle the dispute? We tried each change independently, then priced a ticket under a different fee and again after restoring the outer fee. The development build reproduced the [earlier build’s](https://github.com/e-wrks/cod-seed/tree/47b5362961be71025755dbc3dc0d28f429e4940a) results for the first three rows. We added the outer fee change on the development build. To reproduce the rows, run `build/checked/bin/cod-booter --run workloads/level-2/cap-operations/Later.cod` from a matching `cod-seed` checkout.
-
-| Edit | Prices under the three calls | Inputs to `Body` on the first call |
+| Change to the working program | At 100 | At 50 |
 | --- | --- | --- |
-| Original | 103, 107, 103 | 3 |
-| Set `extra` to 200 | 203, 207, 203 | 3 |
-| Compose `(readNote >>= message) >>= message` with the original 100 | 203, 207, 203 | 3, 103 |
-| Change the outer fee from 3 to 103 | 203, 107, 203 | 103 |
+| Keep the first frame with `replay(true)` | `10 31` | `10 31` |
+| Delete the `else if` branch in `deliver` | `11 31` | `11 31` |
+| Install `@height <- 90` | `11 31` | `11 20 30` |
 
-With the nested fee fixed at 7, the price of 107 identifies the change that affected only the outer fee. The other two changes both give 207. Repeating the same price check under another fee would still leave them tied.
+At 100 the read alone singles out the stale frame. The other two cases agree even on that read. Scrolling to 50 crosses the shorter window’s threshold and separates them. Every case calls for a different maintenance decision. Where should each decision live?
 
-To count adjustments, we added `using @print` to `Fee` and inserted `behave @print(n)` before the addition in `Body.(())`. This adds an effect requirement to the instrumented programs. We recorded the prices before adding this observer. On the first ticket the higher rate now prints `3 203` and the repeated adjustment prints `3 103 203`, including the final price. The extra 103 is the second input to `Body`. That call violates the desk’s rule even though the customer pays the approved total. Changing the amount again would leave the duplicate in place.
+### OOP encapsulates the state that survives
 
-A second pair of edits tests what the client owes. Remove the outer installation and the first call, leaving the nested call and the call after restoration. The checker rejected the uncovered last call even when we changed `readNote` to return a constant. In the original program, declaring `cap Equal extends Fee {}` and changing the declaration of `readNote` from `Fee::functor` to `Equal::functor` left the two operands under different caps. The checker rejected `>>=` even with all the original installations in place. The [compiler workload](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/cap-operations/infix.py) includes both controls.
+When the display changes, who may publish the next frame? A view can keep `current` private and offer an operation that always starts from it. Subscribers can keep the view. Letting each subscriber keep a frame instead makes every subscriber responsible for tracking replacements. **Object-Oriented Programming (OOP)** puts that responsibility with the object that controls publication. The experiment deliberately exposes both references so that we can make the mistake.
 
-### What the next caller supplies
+The original library already had a class. Its update method changed one field while an outgoing closure kept a second path to the old dispatcher. To review an encapsulation boundary, follow what clients can keep after the method returns. A private field alone says little about that.
 
-Return to `total`. A search can keep its pricing plan, choose how often to apply an adjustment and run under another fee schedule. None of those choices keeps yesterday’s `sum` or its return destination alive. Each search supplies a fresh `here` body. If two searches must contribute to one running account, that account needs an owner and a rule for updating it. That is a change to the application contract.
+### OsOP expresses the behavior of the participants
 
-Suppose a library offered to “save the environment” of the search. It would have to keep the selected tariff, preserve the chosen sequence of adjustments, leave the fee open to the next caller and let the current total expire. A blanket rule to copy everything or share everything gets at least one of these wrong. CoD¹ makes the author express each dependency at the point where its contract is known.
+Should a button hide at exactly one window height? A view knows which frame it displays. An event source knows the offset. Neither author should have to change their component to let a different screen choose another rule. **Objects-Oriented Programming (OsOP)** gives the author of the joint behavior a place to define how those participants work together. A `knowhow` names the operation and a selected implementation supplies its rule. The missing hide branch belongs there. Refreshing a stale reference cannot restore it.
+
+### COP connects the operation to this invocation
+
+Two windows can use the same visibility rule at different heights. Capturing the height at registration would make a resize another reason to rebuild listeners. **Capability-Oriented Programming (COP)** lets a reusable action state which effects it may require, while the caller supplies the environment for this delivery. A nominal cap bounds those requirements. An active installation answers the request. An author can change the height for one call without changing which frame the view owns or how equality works.
+
+The replay uses a plain procedure for the rule and an installed `@height` for the window. The browser subscription and generic interface above are design sketches. The [separate composition experiment](examples/FareChecks.md#three-ways-to-get-203) exercises `knowhow` and cap composition. One stored adjustment applied twice gives the same price as a doubled adjustment applied once. Tracing the inputs tells them apart. Changing the active fee changes the result without rebuilding either calculation. [OsOP & COP](OsOP.md#what-survives-in-the-regular-compiler)
+
+## Why leave closure values out?
+
+Bluesky’s own repair is a strong objection to the title. A closure over a shared reference works. A language with escaping closures can also give a synchronous parameter a nonescaping contract. Why give up the convenience of packaging a handler and its environment in one expression?
+
+Consider reviewing a change that caches a listener. In the original program the reviewer must follow successive closures across library and application code to discover whether the listener keeps a render or a route to the latest render. The signature accepts the same scroll event either way. In CoD¹ the reviewer can dismiss every `here` argument as a candidate for storage. For the part that does persist, the same questions apply as for the rest of the view’s objects. Which reference did the subscriber keep? Who owns its target? Which operation replaces it? The [CoD¹ design](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction) spends extra declarations and construction code to keep those questions in one object model.
+
+A reference to an old frame can be exactly right for a screenshot. A live button needs the current frame. The distinction belongs to the application, and an opaque object can hide it just as effectively as a closure. The [tariff correction experiment](examples/FareChecks.md#the-next-caller-really-does-arrive-tomorrow) makes both promises to different clients at once.
 
 ## The converse belongs to CoD²
 
@@ -193,6 +174,8 @@ The [CoD charter](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.
 
 ## Conclusion
 
-The strongest reason to draw this boundary is what a caller can check before accepting a change. A library can replace its scanning loop while the `here` contract protects the lifetime of the caller’s local state. A desk can follow a tariff correction through a stored edge, count applications of an adjustment and change the operator’s fee without rebuilding the plan. Each check answers a question the final price alone leaves open.
+The update succeeded and the next event missed it. Tracing the listener explains both observations and predicts which repair survives a cached listener. The follow-up changes to Bluesky’s imports show how far the library’s choice reached into application maintenance.
 
-Explicit receivers cost declarations and construction work. A closure with explicit capture choices could preserve the same behavior. The case for CoD¹ rests on reusing the object model that its readers and editors already need. The experiments identify mistakes a reviewer can distinguish. Whether reviewers find them faster is still open. Give one group a closure implementation and another the explicit objects. Ask both to fix the missed correction and the duplicate adjustment while preserving the fixed quote. Compare the time to a correct repair and the number of unrelated operations each group had to inspect.
+CoD¹ rules out keeping the caller’s `here` body after its supplier returns. It still accepts both frame selections. Under sequential delivery with completed updates, the first wrong read precedes the first wrong display by one event. The replay leaves scheduling, concurrent updates and browser integration open.
+
+We have evidence of maintenance work in one application. Whether CoD¹ reduces that work remains an empirical question. Give maintainers both a live view and a frozen preview, then ask them to cache the listener without breaking either. Measure the time to a correct change and record which modules they had to inspect. A repair that silently turns the preview into a live view fails even if the button disappears on cue.
