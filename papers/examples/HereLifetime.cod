@@ -1,21 +1,22 @@
+default UInt64
 using symbol "std:io" @print
 
 proc scan(here visit(fare:UInt64) -> UInt64) -> UInt64 {
-    defer { behave @print(2:UInt64) }
-    behave @print(visit(80:UInt64))
-    return visit(95:UInt64)
+    defer { behave @print(2) }
+    behave @print(visit(80))
+    return visit(95)
 }
 
 proc relay(here visit(fare:UInt64) -> UInt64) -> UInt64 {
-    defer { behave @print(1:UInt64) }
+    defer { behave @print(1) }
     effect return scan(visit)
 }
 
 proc total() -> UInt64 {
-    val sum <- 0:UInt64
-    defer { behave @print(3:UInt64) }
+    val sum <- 0
+    defer { behave @print(3) }
     return relay((fare) => {{
-        sum <- sum + fare
+        sum <-:+ fare
         return sum
     }})
 }
