@@ -4,7 +4,9 @@
 
 ## Abstract
 
-**Control never escapes. State can.** In CoD¹, a `here` callback can return from the invocation that supplied it. It cannot keep that return destination alive after the invocation ends. We show how direct lexical access lets a library forward the body and call it twice without a closure value, even after the forwarding call has retired.
+**Control never escapes. State can.** When state escapes, represent it with objects the machine can track and use directly.
+
+In CoD¹, a `here` callback can return from the invocation that supplied it. It cannot keep that return destination alive after the invocation ends. We show how direct lexical access lets a library forward the body and call it twice without a closure value, even after the forwarding call has retired.
 
 What can the library keep for the next call? State can outlive the supplier when an explicit owner keeps it alive. Objects encapsulate state, a joint operation defines how the participants work together, and the caller supplies the dynamic bindings their contract requires. In one experiment, doubling a stored amount and applying the same operation twice give identical answers. Observing the calls distinguishes the two programs. We argue that a CoD¹ implementation should expose these decisions independently.
 
