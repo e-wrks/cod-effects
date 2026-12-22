@@ -212,6 +212,6 @@ The far-return argument covers synchronous exits that abandon the intervening wo
 
 ---
 
-[OsOP & COP](OsOP.md#which-choice-survives-a-result-change) asks what the next caller can rely on after generic sequencing. In [an earlier version of this paper](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#which-guarantee-survives-a-public-result), `changed = twice(x, to_number, to_bit)` preserves the parser’s cap through two changes of result type. The caller still needs evidence for `Alternative[TextParser]` to write `changed <|> fallback`. The [parser experiments](https://github.com/e-wrks/cod-effects/blob/279937c266884ebbda6d5674993df31c63b5fa70/papers/EffectfulLambda.md#the-family-survives-does-commitment) trace when the fallback runs.
+In [OsOP & COP](OsOP.md#who-can-choose-after-two-binds), a generic helper preserves a parser’s cap through two changes of result type. The caller still needs evidence for choice. Two runs on the same input show why a successful `false` and a rejection lead to different calls.
 
 See also the [fixed-answer machine](examples/TailTransfer.hs) and the [independent reader](../applications/monad/protocol.md#how-far-one-dbmr-can-take-a-prebuilt-reader).
