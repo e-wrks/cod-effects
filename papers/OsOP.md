@@ -336,7 +336,7 @@ The first nine checks exercise normal completion and retryable rejection. The re
 
 ### When the right type makes the wrong call
 
-Keep `twice` and its type unchanged. On `ab`, read `a`, then expect `r`. The fallback expects `a`. The [companion reference](https://github.com/e-wrks/cod-effects/blob/ead65ed/papers/examples/CommittedBind.hs) uses Megaparsec. Here the tiny model uses a mutable cursor and an exception to represent rejection. All the following computations have type `Action Parser Char`. Record every call as its marker and entry offset. The log survives rollback.
+Keep `twice` and its type unchanged. On `ab`, read `a`, then expect `r`. The fallback expects `a`. The [companion reference](examples/CommittedBind.hs) uses Megaparsec. Here the tiny model uses a mutable cursor and an exception to represent rejection. All the following computations have type `Action Parser Char`. Record every call as its marker and entry offset. The log survives rollback.
 
 | Input | Boundary | Answer | Cursor | Visits |
 | --- | --- | --- | ---: | --- |
@@ -347,7 +347,7 @@ Keep `twice` and its type unchanged. On `ab`, read `a`, then expect `r`. The fal
 | `ab` | Default choice | `a` | 1 | (10,0), (20,1), (30,0) |
 | `ax` | Default choice, require z after the fallback a | Failure | 0 | (10,0), (20,1), (30,0), (40,1) |
 
-All three computations on `ab` preserve the family through both binds. The last one enters the fallback at 0 and reads the expected a. The other two leave the same cursor after failure, yet one has made an extra call. In the final test the right arm itself consumes before rejecting. The caller gets its original cursor back even after the last arm. The [Megaparsec comparison](examples/CommittedBind.hs) needs `try` on the left to obtain the successful retry.
+All three computations on `ab` preserve the family through both binds. The last one enters the fallback at 0 and reads the expected a. The other two leave the same cursor after failure, yet one has made an extra call. In the final test the right arm itself consumes before rejecting. The caller gets its original cursor back even after the last arm. Megaparsec needs `try` on the left to obtain the successful retry.
 
 The [choice rule](https://github.com/e-wrks/cod-lang/blob/0d5c019547da692303443c3df606b473fae533f3/spec/libraries/Parser.md#backtracking-at-choice) belongs to the operation. The tiny model restores just its cursor. A real parser must also restore the visible grammar and publication state, keep error evidence and respect checked departures and cleanup.
 
@@ -372,7 +372,26 @@ The first pair uses ordinary Boolean combinators. The second group assumes two c
 
 The Boolean edit changed one import and one call. The 31 shipment outputs matched, but that entry never asks for approval. In [the separate test](https://github.com/e-wrks/cod-seed/tree/15c7a1d9aa56c7bc814dffb3226cdfa423915c3d/workloads/level-3/boolean-retry#observations) a saved rule consulted team 3 even after the desk selected team 9. Both teams read the current duty. Looking up the replacement on the second call changed 16 of 64 traces while preserving every answer. This is why the comparison records who participated.
 
-The private parser client supports [two changes of result](https://github.com/e-wrks/cod-seed/blob/ea04010609c25506a8b3513188453942e012c473/workloads/level-3/shared-bind/Reader.cod#L93-L109) through one imported `twice` followed by choice. Neither a separate Predicate head nor a type-level result admission test is needed in that client.
+### Who can choose after two binds?
+
+The [parser client](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-3/shared-bind/Reader.cod) puts one choice on each side of a [generic helper](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-3/shared-bind/Twice.cod).
+
+```cod
+action flag = want_a <|> want_b
+action changed = twice(flag, read_r, as_bit)
+action result = changed <|> fallback
+```
+
+Inside `twice`, the first bind takes the result from `bool` to `UInt64` and the second takes it back to `bool`. Both preserve the cap M. Under the [CoD library contract](https://github.com/e-wrks/cod-lang/blob/v0.7.1/spec/libraries/Monad.md#capabilities-for-composition), `Monad[M]` suffices for both binds. The caller needs `Alternative[M]` for each choice. That evidence lets the caller choose at both sites without a separate Predicate head or a test for which result types admit choice.
+
+Which calls actually run? The [private compiler experiment](https://github.com/e-wrks/cod-seed/tree/main/workloads/level-3/private-profile#build-and-verify) uses scalar results. In two [recorded traces](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-3/private-profile/check.sh), the input is `r` and `want_a` misses at byte 0. Only the behavior of the second reader changes.
+
+| Second reader | Subsequent calls in order | Result | Final offset |
+| --- | --- | --- | ---: |
+| Expects `b` and rejects | `fallback` at 0 | `true` | 1 |
+| Succeeds with `false` without consuming input | `read_r` at 0, `as_bit` at 1 | `false` | 1 |
+
+In the first run rejection skips both continuations. In the second, `read_r` consumes the same byte and passes zero to `as_bit`. Its successful `false` ends the choice. The final offset alone cannot tell us who consumed the byte.
 
 ## Which participant knows the environment?
 
@@ -428,9 +447,7 @@ There is a price for leaving room for the tracing reader. A [client knowing only
 
 Now consider `knowhow Parser[cap M] ∀[Monad[M], Alternative[M]]`. A helper constrained only by Monad may sequence twice. The caller with Parser evidence can still choose at the intermediate or final result. Proofs of Monad and Alternative alone do not establish Parser. In the [released library](https://github.com/e-wrks/cod-lang/blob/v0.7.1/spec/libraries/Monad.md#capabilities-for-composition), M is fixed across both binds and the result types belong to the method.
 
-A [private CoD implementation](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7827778158) ran both binds through one imported generic `twice` with `Monad[M]` alone, including the result-changing case.
-
-The next caller put `twice` between two choices. Who could ask for choice? The caller had the evidence. A helper that tried to choose with only Monad failed even when its caller could choose. Who remembered that a reader had consumed input? The parser implementation did. Only its binds entered `advance`. When the same helper sequenced ordinary actions, neither bind did.
+The [private compiler comparison](https://github.com/e-wrks/cod-lang/issues/77#issuecomment-7827778158) tested the boundary in the [two-bind example](#who-can-choose-after-two-binds). A helper that tried to choose under Monad alone failed even when its caller could choose. Who remembered that a reader had consumed input? Only the parser implementation entered `advance`. When the same helper sequenced ordinary actions, neither bind did.
 
 A receiver can also acquire a size method. How many extra choices does that give us? None. A new conformance matters only when it contributes to the operation at hand.
 

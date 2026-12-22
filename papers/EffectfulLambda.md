@@ -212,4 +212,6 @@ The far-return argument covers synchronous exits that abandon the intervening wo
 
 ---
 
-The [companion study on action composition](OsOP.md) examines what the next caller can rely on. In the [CoD composition experiments](https://github.com/e-wrks/cod-effects/issues/27), preserving an action’s cap through generic sequencing still left the caller responsible for supplying evidence for a further operation. The [earlier study](https://github.com/e-wrks/cod-effects/pull/48) includes the detailed experiments. See also the [fixed-answer machine](examples/TailTransfer.hs) and the [independent reader](../applications/monad/protocol.md#how-far-one-dbmr-can-take-a-prebuilt-reader).
+In [OsOP & COP](OsOP.md#who-can-choose-after-two-binds), a generic helper preserves a parser’s cap through two changes of result type. The caller still needs evidence for choice. Two runs on the same input show why a successful `false` and a rejection lead to different calls.
+
+See also the [fixed-answer machine](examples/TailTransfer.hs) and the [independent reader](../applications/monad/protocol.md#how-far-one-dbmr-can-take-a-prebuilt-reader).
