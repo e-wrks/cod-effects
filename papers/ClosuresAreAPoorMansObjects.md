@@ -1,10 +1,10 @@
 # Closures Are a Poor Man’s Objects
 
-**The lexical lifetime of a `here` callback in CoD¹**
+**What a `here` callback can borrow and what a CoD¹ program must keep**
 
 ## Abstract
 
-How much of the work of a closure can a library do while the caller still owns every lexical binding? CoD¹ lets a library invoke a `here` callback repeatedly and forward it synchronously. The body can update its supplier’s live variables and even return from that invocation. The library has no operation that turns this access into a value it can keep past the supplier’s lifetime. A running example distinguishes retiring a forwarding call from retiring the supplier. A second example shows what an author must decide when work really does outlive its builder. We defend excluding closure values from CoD¹ on the grounds that the retained state, authority to change it and time of selection should be visible in the implementation.
+How can a library run a caller’s code against its local state, and what must change when the work outlives the caller? CoD¹ permits synchronous forwarding of a `here` callback and excludes closure values. We show why the lifetime of the supplying invocation matters even when a forwarding call has already retired. For reusable work we separate three responsibilities. Objects encapsulate state, a joint operation defines how the participants work together, and the caller supplies the dynamic bindings their contract requires. In one experiment, doubling a stored amount and applying the same operation twice give identical answers. Observing the calls distinguishes the two programs. We argue that a CoD¹ implementation should expose these decisions independently.
 
 ## Which call has to stay alive?
 
@@ -104,37 +104,71 @@ Both versions compiled and ran. Both keep their targets alive. Only one preserve
 
 This is the positive case for an object in CoD¹. An author reviewing the construction can point to the exact edge on which the correction depends. They can ask who may write the target and whether an edit should follow that edge. A closure implementation can expose the same decisions through explicit capture modes and ownership rules. Once the decisions are explicit, CoD¹ already has fields, typed edges and ordinary owners to express them. The price is extra declarations and explicit construction when a computation must escape.
 
-## What the object leaves open
+## Where OOP, OsOP and COP meet
 
-Must the author now write a class for every function? A [stateless owned callable](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#owned-callables) has one body and two entry paths. Consider an archive that already knows the report ID and a second caller that will obtain it by filing a report.
+The tariff example settles which object a later search should consult. It leaves two questions open. Who says how to combine the tariff with another operation? Who connects that operation to the environment of a particular search?
+
+Consider a price made up of a configured amount and the fee in force when the client asks. A factory knows the amount today. It has no fee installed. The client wants to keep the calculation and run it under several fee schedules. Here are the participants in [Later.cod](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/cap-operations/Later.cod).
 
 ```cod
-export functor shelf_for_report(id:ReportId) -> ArchiveShelf {
-    return shelf_for_batch(filing_batch(id))
-}
+cap Fee extends Ordinary { val @fee:UInt64 }
+Fee::functor readNote() -> UInt64 { return Fee::@fee }
+data Body { extra:UInt64 }
+const proc Body.(())(n:UInt64) -> UInt64 { return n + self.extra }
+data Plan[owner G] { action read:[-> UInt64] with Fee in G }
 ```
 
-The direct `shelf_for_report(id)` needs no receiver allocation. In `action shelved = shelf_for_report · reporting`, construction prepares a receiver in the reporting owner. Calling `shelved(outcome)` issues the report and maps its ID. A reservation failure during preparation can prevent the second program from starting. An implementation that also reserved a receiver for the direct call would introduce that risk into ordinary lookup.
+The factory connects them in a region g.
 
-This shelf example illustrates the contract. The [earlier explicit-receiver comparison](../applications/monad/README.md#mapping-an-issued-report) recorded one filing and shelf 17 for report 171080. The checked booter used here rejects the older generic declarations in `shipping.cod`. Updating the binder spelling alone still leaves the first `>>=` without a matching `Monad` implementation. A useful further check would exercise the singleton and explicit receivers after a backing move and then refuse the reservation before filing.
-
-Two shorter programs exercise the current distinction. With the same checked booter, run these commands from the matching `cod-seed` checkout.
-
-```sh
-cod-booter --run workloads/level-2/owned-callables/Copy.cod
-cod-booter --run workloads/level-2/cap-operations/Later.cod
+```cod
+Fee::action message = make Body in g { extra <- 100:UInt64 }
+action note = readNote >>= message
+plan = make Plan in g { read = note }
 ```
 
-[Copy](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/owned-callables/Copy.cod) printed `2 8 2 2`. The direct caller installs 8 in its scope and the surrounding calls see 2. In [Later](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/cap-operations/Later.cod) a factory prepares a fee reader and a receiver holding 100, composes them with `>>=` and returns the region before the client installs a fee. The client obtained `103 107 103`. The selected receiver survived the factory. The fee changed and was restored.
+### OOP encapsulates state
 
-The [HLVM design](AlgebraicEffectsIsAllYouNeed.md#three-decisions-behind-one-choice) generalizes that split. OOP makes the stored state explicit. OsOP lets a library define what the participants do together. COP bounds the required effects so the running program can connect to its caller’s environment. A lexical function value selects code, a lexical functor value borrows a receiver, and a typed action field retains a same-owner receiver edge with its call interpretation. None lets an application store yesterday’s `here` body.
+The `Body` receiver holds 100. Its call operator adds `self.extra` to the number it receives. The factory returns the region g with the plan as its root. The typed action field `read` retains an edge to the composed receiver in that owner. Reading the field gives the client a fresh lexical view. The local names `message` and `note` can disappear when the factory returns.
+
+**Object-Oriented Programming (OOP)** gives the author a place to put the amount and the operation that knows how to use it. That local behavior matters. It lets someone who understands the amount change its representation without having to define how a fee reader runs. [Callable selection and storage](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage)
+
+### OsOP expresses the joint behavior
+
+Who decided that the fee reader runs first? The author of `readNote >>= message` chose sequencing. The `knowhow` declaration for `Monad` defines the operation `>>=`. The cap `Fee` inherits the implementation from `Ordinary`. That implementation builds a receiver that calls the first action once and, on success, passes its result to the second. A failure of the first skips the second. The implementation keeps the result under `Fee` so the client can compose it again with the appropriate evidence.
+
+**Objects-Oriented Programming (OsOP)** puts the rule for working together where an author can talk about both participants. Neither participant needs a method naming the other. The library can implement their joint behavior as a method of the receiver it builds. So the boundary is visible even inside a single object. Its fields say which two actions it retains. The selected implementation says when each action runs and how the first result reaches the second. [Composition under a cap](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Monad.md#capabilities-for-composition)
+
+### COP connects the calculation to this invocation
+
+The client installs `Fee::@fee` at 3, calls the plan, installs 7 in a nested scope, calls again, then calls once more outside that scope. The answers are **103, 107, 103**. Each invocation enters the same composition. Its first step reads the active installation.
+
+**Capability-Oriented Programming (COP)** gives the two sides of this connection separate jobs. The nominal cap `Fee` bounds which effect symbols the action may require. The caller must cover that ceiling. Dynamic installation determines which binding a request reaches. Inheriting a sequencing implementation supplies no fee. Installing a fee supplies no sequencing implementation. [Invocation requirements](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#head-prerequisites-and-implementation-environments) · [OsOP & COP](OsOP.md#what-survives-in-the-regular-compiler)
+
+### Two ways to get 203
+
+Which decision changed if the first price rises from 103 to 203? From the root of [cod-seed at the tested revision](https://github.com/e-wrks/cod-seed/tree/47b5362961be71025755dbc3dc0d28f429e4940a), run `build/checked/bin/cod-booter --run workloads/level-2/cap-operations/Later.cod`. We made each edit independently, starting from the original program.
+
+| Edit | Prices under the three calls | Inputs to `Body` on the first call |
+| --- | --- | --- |
+| Original | 103, 107, 103 | 3 |
+| Set `extra` to 200 | 203, 207, 203 | 3 |
+| Compose `(readNote >>= message) >>= message` with the original 100 | 203, 207, 203 | 3, 103 |
+| Change only the nested installation from 7 to 9 | 103, 109, 103 | 3 |
+
+We obtained the prices from the uninstrumented programs. To observe the last column, include `using @print` alongside `val @fee:UInt64` in `Fee` and insert `behave @print(n)` before the addition in `Body.(())`. The first call in the two middle rows then prints `3 203` and `3 103 203` respectively, including the final price. The observer adds a requirement to both variants. The original price alone could never tell a reviewer whether the second call occurred.
+
+A second pair of edits tests what the client owes. Remove the outer installation and the first call, leaving the nested call and the call after restoration. The checker rejected the uncovered last call even when we changed `readNote` to return a constant. In the original program, declaring `cap Equal extends Fee {}` and changing the declaration of `readNote` from `Fee::functor` to `Equal::functor` left the two operands under different caps. The checker rejected `>>=` even with all the original installations in place. The [compiler workload](https://github.com/e-wrks/cod-seed/blob/main/workloads/level-2/cap-operations/infix.py) includes both controls.
+
+### What the next caller supplies
+
+Return to `total`. A search can keep its pricing plan, choose how often to apply an adjustment and run under another fee schedule. None of those choices keeps yesterday’s `sum` or its return destination alive. Each search supplies a fresh `here` body. If two searches must contribute to one running account, that account needs an owner and a rule for updating it. That is a change to the application contract.
+
+Suppose a library offered to “save the environment” of the search. It would have to keep the selected tariff, preserve the chosen sequence of adjustments, leave the fee open to the next caller and let the current total expire. A blanket rule to copy everything or share everything gets at least one of these wrong. CoD¹ makes the author express each dependency at the point where its contract is known.
 
 ## The converse belongs to CoD²
 
-The [CoD charter](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#2-领域语义是一等对象) takes both sides of the [old exchange about objects and closures](https://people.csail.mit.edu/gregs/ll1-discuss-archive-html/msg03277.html) seriously. The proposed companion, *Objects Are a Poor Man’s Closures*, belongs to CoD². Its question is why a domain author should have to design a catalog layout at all to say “honor the selected tariff, including corrections.”
-
-The case to make there is for confining OO encapsulation to the engineering of machine execution. An author could close a rule over the chosen tariff and compose it with a search. The implementation would have to account for each free binding, when it is read, what keeps it live and which edits reach it. An independent check should reject the private duplicate above and a translation that replaces an outward return with a local reply. These are [obligations for closure elimination](https://github.com/e-wrks/cod-lang/blob/main/design/ComprehendOnDemand.md#先证明消解闭包保留了什么). A general translation and its proof remain research questions.
+The [CoD charter](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#2-领域语义是一等对象) takes both sides of the [old exchange about objects and closures](https://people.csail.mit.edu/gregs/ll1-discuss-archive-html/msg03277.html) seriously. [Objects Are a Poor Man’s Closures](ObjectsAreAPoorMansClosures.md) asks which of these implementation decisions a domain author should have to make.
 
 ## Conclusion
 
-CoD¹ draws the line at the lifetime of the supplying invocation. A library can pass a body through several hands, call it twice against the same local state and let it return to its original caller. When the work has to survive that caller, the author must decide which state survives, who owns it and what the next invocation supplies. The two experiments show why each decision matters. They leave open how much work authors save or incur by making the decisions explicit and how much of that work CoD² can derive and verify.
+A `here` callback lets a library borrow the caller’s live state and control destinations. Forwarding preserves that relationship only while the supplier and the required owners remain live. For work that survives the supplier, CoD¹ makes the retained state, joint operation and incoming requirements separately visible. An edit to a shared tariff exposes a mistaken copy. Counting calls distinguishes a changed receiver from a changed composition even when all three prices agree. These cases motivate the design. They leave open the cost to authors and how much of that work CoD² can derive and verify.
