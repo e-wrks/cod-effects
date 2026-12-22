@@ -4,6 +4,7 @@
 # Rolling back the second registration gives 1 1 1. Check recipients inside replay.
 default UInt64
 using symbol "std:io" @print
+using "cod/operators" { Eq, (==) }
 
 enum Registration:UInt8 { Factory, Inline, Shared }
 region Store {}
@@ -45,18 +46,36 @@ proc make_callback(person:Person in G) -> action[-> UInt64] with Mail in G ∀[o
     return callback
 }
 
-# The example has two distinct recipients. Rebind the same loop variable.
-proc register(tx:Transaction in G, ref recipient:Person in G, last:Person in G, inline:bool)
+# Map the literal names to the two inboxes in the transaction's region.
+data Directory { ref jo:Person, ref lin:Person }
+
+func same(a:const T in L, b:const T in R) -> bool ∀[T, Eq[T], const owner L, const owner R] {
+    return a == b
+}
+
+func named(person:Person in G, name:const String in S) -> bool ∀[const owner G, const owner S] {
+    return same(name, person.name)
+}
+
+func lookup(book:Directory in G, name:const String in S)
+    -> ref Person in G ∀[const owner G, const owner S] {
+    if (named(book.jo, name)) { return book.jo }
+    assert named(book.lin, name)
+    return book.lin
+}
+
+# Each iteration rebinds the same reference before either registration path.
+proc register(tx:Transaction in G, ref recipient:Person in G, book:Directory in G, inline:bool)
     -> void ∀[owner G] {
-    while (true) {
+    const ref names = ["Jo", "Lin"]
+    for (i in 0 .. names.size) {
+        recipient = lookup(book, names[i:UInt32])
         if (inline) {{
             action callback:[-> UInt64] with Mail in G = make Notice in G { target = recipient }
             on_commit(tx, callback)
         }} else {
             on_commit(tx, make_callback(recipient))
         }
-        if (recipient is last) { break }
-        recipient = last
     }
 }
 
@@ -70,18 +89,16 @@ proc (Follow in G).(())() -> UInt64 ∀[const owner G] {
     return send_current(self.selection)
 }
 
-proc register_shared(tx:Transaction in G, ref recipient:Person in G, last:Person in G)
+proc register_shared(tx:Transaction in G, ref recipient:Person in G, book:Directory in G)
     -> void ∀[owner G] {
     ref current = make Selection in G { recipient = recipient }
-    while (true) {
-        current.recipient = recipient;
-        {{
-            action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
-            on_commit(tx, callback)
-        }};
-        if (recipient is last) { break }
-        recipient = last
-    }
+    const ref names = ["Jo", "Lin"]
+    for (i in 0 .. names.size) {{
+        recipient = lookup(book, names[i:UInt32])
+        current.recipient = recipient
+        action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
+        on_commit(tx, callback)
+    }}
 }
 
 proc commit(here observed() -> void, tx:Transaction in G) -> UInt64 ∀[owner G] {
@@ -112,11 +129,12 @@ proc replay(mode:Registration, reject_last:bool) -> void {
     own region store:Store <- make region {}
     const ref jo = make Person in store { name = make String("Jo") in store; received <- 0 }
     const ref lin = make Person in store { name = make String("Lin") in store; received <- 0 }
+    ref book = make Directory in store { jo = jo; lin = lin }
     action noop in store = empty
     ref tx = make Transaction in store { first = noop; second = noop; size <- 0 }
     val shared <- mode == (Shared:Registration)
-    if (shared) { register_shared(tx, jo, lin) }
-    else { register(tx, jo, lin, mode == (Inline:Registration)) }
+    if (shared) { register_shared(tx, jo, book) }
+    else { register(tx, jo, book, mode == (Inline:Registration)) }
     assert tx.size == 2
     assert jo.received == 0 && lin.received == 0
     if (reject_last) { rollback_last(tx) }

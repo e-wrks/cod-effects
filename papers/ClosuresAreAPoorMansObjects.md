@@ -67,27 +67,25 @@ proc make_callback(person:Person in G) -> action[-> UInt64] with Mail in G ∀[o
 
 The transaction and the callable objects live in the same region. `on_commit` stores a [typed action](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage) in the transaction. That field retains the receiver and the operation to invoke. The local name `callback` can expire.
 
-Here is the factory version of the two-person loop. The reference parameter `recipient` starts at Jo and `last` selects Lin.
+As in Python, the loop visits each name in order. Both iterations rebind the same `recipient` parameter. The address book maps each name to the person whose inbox we can check after commit.
 
 ```cod
-while (true) {
+const ref names = ["Jo", "Lin"]
+for (i in 0 .. names.size) {
+    recipient = lookup(book, names[i:UInt32])
     on_commit(tx, make_callback(recipient))
-    if (recipient is last) { break }
-    recipient = last
 }
 ```
 
-Now remove the helper. Put its body at the registration site in a local block for each iteration.
+Now move the body of `make_callback` into the loop. The double braces give `callback` a local scope for each iteration.
 
 ```cod
-while (true) {
-    {{
-        action callback:[-> UInt64] with Mail in G = make Notice in G { target = recipient }
-        on_commit(tx, callback)
-    }};
-    if (recipient is last) { break }
-    recipient = last
-}
+const ref names = ["Jo", "Lin"]
+for (i in 0 .. names.size) {{
+    recipient = lookup(book, names[i:UInt32])
+    action callback:[-> UInt64] with Mail in G = make Notice in G { target = recipient }
+    on_commit(tx, callback)
+}}
 ```
 
 **The factory call disappears. The construction stays inside the loop.** Each iteration creates a receiver in `G`. The first receiver’s `target` selects Jo. Rebinding `recipient` to Lin leaves that field alone. At commit, `tx.first()` and `tx.second()` each read their own receiver’s target. Neither call has a path back to the loop variable. [Reference binding](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Storage.md#reference-assignment-and-swap)
@@ -101,19 +99,17 @@ data Selection { ref recipient:Person }
 data Follow[owner G] { ref selection:Selection }
 ```
 
-Allocate the selection once, outside the loop.
+Allocate the selection once, outside the loop. Each iteration now writes the recipient into that shared object.
 
 ```cod
 ref current = make Selection in G { recipient = recipient }
-while (true) {
-    current.recipient = recipient;
-    {{
-        action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
-        on_commit(tx, callback)
-    }};
-    if (recipient is last) { break }
-    recipient = last
-}
+const ref names = ["Jo", "Lin"]
+for (i in 0 .. names.size) {{
+    recipient = lookup(book, names[i:UInt32])
+    current.recipient = recipient
+    action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
+    on_commit(tx, callback)
+}}
 ```
 
 On the second iteration, `current.recipient = recipient` writes to the object the first callback will consult. A reviewer can point to that line and ask, **“Why does preparing Lin’s mail change Jo’s?”** The corresponding write in Python looked like the ordinary advance of a loop variable.
@@ -126,6 +122,8 @@ On the second iteration, `current.recipient = recipient` writes to the object th
 | CoD¹, roll back Lin’s registration | Jo | Jo | Lin |
 
 In the last row the transaction discards the second callback. **The first callback alone sends to Lin** in the shared version. Removing a pending call cannot undo the earlier write to the selection.
+
+The booter we tested accepts the array literal but cannot use it directly as a `for` source. We iterate a [range](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Iteration.md#range-and-slice-values) of indices instead. The array’s size is a `UInt64` and its [default index type](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Collections.md#indexed-storage-and-traversal) is `UInt32`.
 
 The [Python replay](examples/CommitNotice.py) uses Django and SQLite. The [CoD¹ replay](examples/CommitNotice.cod) models a two-entry commit queue and a rollback of the last registration. It checks both inboxes before commit and after each callback, then verifies that a second commit sends nothing. Each send increments the selected person’s inbox count and returns one. Neither replay sends real mail.
 
