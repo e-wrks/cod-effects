@@ -59,7 +59,7 @@ proc make_callback(log:Deliveries in G, recipient:const String in S)
 proc register(tx:Transaction in G, log:Deliveries in G, inline:bool) -> void ∀[owner G] {
     for (recipient in ["Jo", "Lin"]) {{
         if (inline) {{
-            ref target = make Selection in G { recipient = make String(recipient:String) in G }
+            ref target = make Selection in G { recipient = make String(recipient) in G }
             action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
             on_commit(tx, callback)
         }} else {
@@ -71,7 +71,7 @@ proc register(tx:Transaction in G, log:Deliveries in G, inline:bool) -> void ∀
 # The caller supplies one selection shared by all the pending notices.
 proc register_shared(tx:Transaction in G, log:Deliveries in G, current:Selection in G) -> void ∀[owner G] {
     for (recipient in ["Jo", "Lin"]) {{
-        current.recipient = make String(recipient:String) in G
+        current.recipient = make String(recipient) in G
         action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = current }
         on_commit(tx, callback)
     }}
