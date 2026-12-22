@@ -7,15 +7,29 @@
 
 ## Abstract
 
-Can a library define a programming language whose programs can be edited as graphs and run by an independently built interpreter? We propose software-defined high-level virtual machines in CoD. A program is a typed, relocatable graph. Each instruction has operands, a call operation and a contract for the effects it can request from the execution environment. The language author defines the instruction vocabulary and the meaning of its connections. A compatible reader can then execute new combinations of those instructions. Recursive parsing provides a bounded demonstration of this deployment model. Editing adds an observable requirement even when two programs agree on the output of a run. A later edit must still reach the intended shared instruction. The paper separates these semantic conditions from the empirical questions of authoring cost and execution performance.
+What can the author of a program decide once, and what must remain open until someone runs it? In a software-defined high-level virtual machine (HLVM), objects encapsulate the state of instructions, joint operations express how instructions work together, and effect contracts describe what an execution must supply. A prebuilt interpreter can run new programs when it understands their typed graphs and the operations they require. A recursive grammar demonstrates this for a small vocabulary. A fare experiment varies what a rule remembers in both a scoped callback and a regional plan. We give conditions for a scoped callback and an owned plan to agree during a finite traversal. Editing requires a further guarantee. Equal executions can hide a difference in which instructions two entries share.
+
+## Three decisions behind one choice
+
+A grammar author writes `left <|> right`. The first rule consumes a prefix and rejects the input. Who kept the two rules available, who decided to retry, and whose input should the right rule read?
+
+| Responsibility | Where the author puts it | What can change independently |
+| --- | --- | --- |
+| **Object-Oriented Programming (OOP)** encapsulates state | A choice node has typed edges to its operands. A parse session holds the cursor and checkpoint state. Each object has an owner. | A second session can read another input through the same grammar. |
+| **Objects-Oriented Programming (OsOP)** expresses joint behavior | The selected `Alternative` implementation defines the operation on the two parsers. Its result arranges how to run the operands and how to handle rejection. | Another library can give the same spelling a different rule for entering the second operand. |
+| **Capability-Oriented Programming (COP)** connects behavior to this run | A cap bounds the effect symbols the action may require. The driver supplies the required bindings. A request reaches the applicable installation during execution. | Another driver can install its own parsing context while using the same choice and operands. |
+
+The three responsibilities meet in one call. The choice implementation can put the retry logic in a method of the node it builds. The `knowhow` declares the operation and its selected implementation builds that node. A cap tells the next caller what to provide. It decides neither when to retry nor which particular session will be installed. An explicit input argument or a synchronous callback can also vary per call without being an effect symbol. [OsOP & COP](OsOP.md#the-extra-letter) · [CoD v0.7.2 action contracts](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#capability-contracts-for-actions) · [Parser choice and sequencing](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Monad.md#parser-choice-and-sequencing)
+
+This division explains why [one rule can serve several callers](#what-survives-the-builder). Moving an instruction into a long-lived owner lets the next caller find it. The library must still say when it reads its operands, which decisions it shares and which requests each call makes anew.
 
 ## The CoD parser as an application of the parsing HLVM
 
-The library author defines rule types and their operations. The grammar author connects token, sequence, choice and named rules into the CoD grammar and supplies semantic actions in the supported vocabulary. The booter must compile the grammar builder and the production frontend containing the engine. Its existing reader can compile both sources before the first image exists. On the installed path, the frontend opens `cod.grammar` read-only, prepares a fresh parse session and invokes its entry. The rule graph belongs to the grammar owner. Each run has its own input, AST destination, state and live callbacks. [Rule interface](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#the-rule-interface) · [External grammar workload](../applications/monad/protocol.md#external-codgrammar-as-the-first-hlvm-workload)
+In the planned production frontend, the library author defines rule types and their operations. The grammar author connects token, sequence, choice and named rules into the CoD grammar and supplies semantic actions in the supported vocabulary. The booter must compile the grammar builder and the production frontend containing the engine. Its existing reader can compile both sources before the first image exists. On the installed path, the frontend opens `cod.grammar` read-only, prepares a fresh parse session and invokes its entry. The rule graph belongs to the grammar owner. Each run has its own input, AST destination, state and live callbacks. [Rule interface](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#the-rule-interface) · [External grammar workload](../applications/monad/protocol.md#external-codgrammar-as-the-first-hlvm-workload)
 
 A Haskell reader can think of `Parser Expr` as one instance of the `m a` idea. The grammar holds a rule for producing an expression and the driver runs it on an input. In CoD, `action[-> A] throwing X from F in O` gives the corresponding starting point for understanding a saved computation. An actual parser rule additionally takes the current session and result destination and selects one of four continuations. Its checked exception set X and incoming symbols F describe different facts from whether the rule consumed input. [Rule interface](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#the-rule-interface)
 
-Consider `(char('a') *> char('b')) <|> char('a')` on `ac`. The first matcher consumes a. The second misses at byte 1. Under [pcl choice](https://github.com/e-wrks/cod-lang/blob/0d5c019547da692303443c3df606b473fae533f3/spec/libraries/Parser.md#backtracking-at-choice) the sequence reports the progress it made, choice restores byte 0 and the right rule succeeds at 1. Megaparsec requires `try` on that left sequence to obtain the same result. The matchers can have identical symbol and checked-exception sets under both policies. The library decides what their combination does. [PCL control rules](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#how-the-combinators-route-control) · [Megaparsec’s bind implementation](https://github.com/mrkkrp/megaparsec/blob/7a40f5d1b13ab4ff4736676566f6adf458aae8a4/Text/Megaparsec/Internal.hs#L223-L246)
+Consider `(char('a') *> char('b')) <|> char('a')` on `ac`. The first matcher consumes a. The second misses at byte 1. Under [pcl choice](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Parser.md#backtracking-at-choice) the sequence reports the progress it made, choice restores byte 0 and the right rule succeeds at 1. Megaparsec requires `try` on that left sequence to obtain the same result. The matchers can have identical symbol and checked-exception sets under both policies. The library decides what their combination does. [PCL control rules](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#how-the-combinators-route-control) · [Megaparsec’s bind implementation](https://github.com/mrkkrp/megaparsec/blob/7a40f5d1b13ab4ff4736676566f6adf458aae8a4/Text/Megaparsec/Internal.hs#L223-L246)
 
 The parser’s `empty` fails without consuming. A successful left parser commits even if its value is `false` and it consumed nothing. In Haskell notation, `pure False <|> q` returns false and skips q when the operands are parsers. The shipment’s Boolean action with a false result calls its right predicate. The same operator spelling selects the appropriate library operation from the operand types. One more equation separates parser choice from unrestricted rewriting. After `char('a')` succeeds, `char('a') *> empty` fails consumed. In Megaparsec replacing that expression with `empty` can change which branch runs. In pcl both failures allow retry, but the first one can still supply a deeper diagnostic. Megaparsec documents this qualification on its MonadPlus instance. [Empty and ordered choice](https://github.com/mrkkrp/megaparsec/blob/7a40f5d1b13ab4ff4736676566f6adf458aae8a4/Text/Megaparsec/Internal.hs#L331-L385)
 
@@ -24,6 +38,8 @@ A small executable cross-check with Haskell Parsec 3.1.18.0 exercised these comm
 An ordinary rejection in pcl restores the choice checkpoint and retains the error for reporting. A semantic action that wrote to an external service has already produced that effect. A grammar that requires speculative AST nodes or diagnostics to disappear must stage their publication or include their visibility in the parser checkpoint. [Parser checkpoint contract](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#owners-checkpoints-and-publication)
 
 For a terminating parse, first fix the library’s retry and diagnostic rules. Relate each stored rule and its typed edges to the reference rule under that policy. Matchers supply the base case. At sequence and choice, the children must agree on success or failure, consumption, value or error, state and hints. The library routes equal outcomes to equal continuations, so each parent preserves the observations. For consuming recursion such as parentheses the remaining input decreases at the recursive call. A repetition whose child can succeed indefinitely at the same state needs a progress contract of its own. Recognizing every type in the image proves neither that property nor that a child produces the AST type its parent expects. The small DBMR grammar experiment tested recursive composition and refusal of an unknown kind. Full delivery requires the four exits, typed ASTs and spans, two malformed initializers followed by a retained valid statement, and two independently live results. [Workloads and decisions](https://github.com/e-wrks/cod-lang/blob/main/design/ParserCombinatorLibSupport.md#workloads-and-decisions)
+
+To expose a lifetime error, give the same expression rule two live clients. Let each supply its own result owner, N1 or N2, and four fresh callbacks for consumed success, consumed failure, empty success and empty failure. Keep both trees, then release N1 and continue reading the second tree. A rule that kept the first destination would put the second tree at risk. A shared cursor could let one parse advance the other. The rule protocol must also choose exactly one exit on normal completion. A [`here` callback](ClosuresAreAPoorMansObjects.md#which-call-has-to-stay-alive) permits repeated calls within the supplier’s lifetime. A grammar-local rule number alone establishes neither the result type of a heterogeneous child nor its owner. [Invocation owners](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#owners-bound-at-action-invocation)
 
 ### Where does a recursive parser keep its work?
 
@@ -95,21 +111,21 @@ backorder in the result. A domain package could give that result its own sum typ
 
 ```cod
 data RouteNode
-  = TryWarehouse { warehouse:u64, ref on_decline:RouteNode }
+  = TryWarehouse { warehouse:UInt64, ref on_decline:RouteNode }
   | Backorder {}
 
 region Routing { ref retail:RouteNode, ref urgent:RouteNode }
 
-symbol @reserve:proc(order:u64, warehouse:u64) -> bool
+symbol @reserve:proc(order:UInt64, warehouse:UInt64) -> bool
 
-proc (const TryWarehouse in O).(())(order:u64) -> u64 where [const owner O] {
+proc (const TryWarehouse in O).(())(order:UInt64) -> UInt64 ∀[const owner O] {
     if (behave @reserve(order, self.warehouse)) { return self.warehouse }
     ref fallback = self.on_decline
     return fallback(order)
 }
 
-proc (const Backorder in O).(())(order:u64) -> u64 where [const owner O] {
-    return 0u64
+proc (const Backorder in O).(())(order:UInt64) -> UInt64 ∀[const owner O] {
+    return 0
 }
 ```
 
@@ -204,7 +220,7 @@ flowchart TD
     F -->|decline| Z["Z · backorder"]
 ```
 
-There is one F with two incoming edges. If a retail order and an urgent order both reach it, each execution issues its own reservation for B. Node sharing preserves program structure. Each invocation brings its own order, current position and effect occurrence. A second warehouse adapter or a simulator can supply a different interpretation of the reservation operation for a separate run. [Program, instance and environment](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#32-程序执行实例与环境分离) · [Typed DBMR programs](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#typed-dbmr-programs-and-domain-vocabularies)
+There is one F with two incoming edges. If a retail order and an urgent order both reach it, each execution issues its own reservation for B. Node sharing preserves program structure. Each invocation brings its own order, current position and effect occurrence. A second warehouse adapter or a simulator can supply a different interpretation of the reservation operation for a separate run. [Program, instance and environment](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#5-结构化存取与代码可读性兼得) · [Typed DBMR programs](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#typed-dbmr-programs-and-domain-vocabularies)
 
 The planner asks, **“Stop retail orders from trying B. Keep B available to urgent orders if C declines.”** The intended edit redirects R's decline edge from F to Z. U still points to the original fallback within the successor, and F still points to Z. This small case is acyclic. A source viewer should be able to display a back edge once and navigate it by identity. Whether a particular executor admits a cycle and what execution means in that DSL require separate rules. The warehouse executor considered here accepts acyclic reachable routes.
 
@@ -238,6 +254,89 @@ could pass every current execution test while changing the meaning of a later gr
 A view obtained from a consumed owner cannot be used to access the graph under its new
 owner. A fresh validated view belongs to the current owner. Page faults, validation,
 format compatibility and native dispatch still have measurable costs. [Regional ownership](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalOwnership.md#local-view-validity-after-ownership-transfer) · [Region representation and relocation](https://github.com/e-wrks/cod-lang/blob/main/design/GraphGrainedMemoryManagement.md#one-region-per-pointer-graph)
+
+<a id="what-should-a-composed-operation-retain"></a>
+
+## What survives the builder?
+
+The warehouse graph stores B in the fallback. Each order still needs its own reservation. What if the planner asks for “the preferred warehouse” instead? Freezing today's warehouse ID, tracking a particular preference record and asking the current operator can all be implemented in a regional graph. A change of preference can make the answers diverge. A two-price filter lets us distinguish all three answers in one run.
+
+| Choice | Possible contracts | Observable consequence |
+| --- | --- | --- |
+| When is the policy selected? | Copy a value during preparation, bind a particular receiver, or consult this drive's provider. | Changing a value, rebinding a slot, and installing a different provider can yield three different lists of offers. |
+| What must remain available? | A connection inside its supplying activation, or a rooted data graph in a named owner. | The second caller may arrive after the builder has returned or the graph has been reopened. |
+| Who supplies execution and control? | Each invocation supplies an input, run state, a terminal and its valid control destinations. | Two drives can share a rule while stopping independently and releasing their own cursors. |
+
+A scoped `here` body can use its supplying activation synchronously. A plan can keep a nominal receiver in a longer-lived owner G. A lexical functor value borrowing that receiver still has a lexical holder. A typed action field can retain a same-owner receiver edge and the interpretation required to call it. A new read creates a fresh view. [CoD v0.7.2 callable storage](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage) · [Why CoD¹ makes the state explicit](ClosuresAreAPoorMansObjects.md)
+
+### One mutation, three answers
+
+Prepare a fare filter while the selected policy object X has a ceiling of 100. Install 90 as the drive’s limit and switch the catalog slot to a different tariff Y, also at 90. Then edit **that same X** to 70. Which of the fares 80 and 95 will the caller see? Observe the ordered subset that passes the filter. Each row describes one contract implemented twice. The scoped supplier remains live throughout this experiment.
+
+| Contract | Scoped connection | Region-owned plan | Offers |
+| --- | --- | --- | --- |
+| Preparation-time snapshot | Prepare an immutable scalar limit of 100. | Copy 100 into a scalar field in G. | 80, 95 |
+| Live selected receiver | Prepare the receiver X and read its ceiling when driven. | Keep a permitted same-owner edge to X in G and read the field when driven. | None |
+| Current drive's policy | Read the current `@limit`. | Interpret a stateless `Current` node by reading `@limit`. | 80 |
+
+In [FarePolicy.cod](examples/FarePolicy.cod), `prepare` returns the catalog before the comparison starts. The caller prepares the corresponding lexical bindings while the slot still selects X. One synchronous body reads both representations and rereads the slot as a control. Run from the repository root with the checked booter from [cod-seed 47b5362](https://github.com/e-wrks/cod-seed/tree/47b5362961be71025755dbc3dc0d28f429e4940a).
+
+```sh
+cod-booter --run papers/examples/FarePolicy.cod
+```
+
+The program prints seven numbers per observation, one per line. `8095` represents both offers, `80` the first alone and `0` no offers. Each triple is ordered by the rows above.
+
+| Change before reading | Lexical triple | Regional triple | Reread slot |
+| --- | --- | --- | --- |
+| Install 90 and switch slot to Y with X still at 100 | 8095, 8095, 80 | 8095, 8095, 80 | 80 |
+| Edit X to 70 | 8095, 0, 80 | 8095, 0, 80 | 80 |
+| Install 60 inside the drive | 8095, 0, 0 | 8095, 0, 0 | 80 |
+| Leave the inner scope | 8095, 0, 80 | 8095, 0, 80 | 80 |
+
+The first change distinguishes following the slot from following X. The second distinguishes X from its old value. The third distinguishes the slot from the current installation, even though both previously supplied 90. A read-only path to X still observes edits through an authorized writer. These observations cover the policy reads in memory. The experiment uses ordinary functions and a procedure to interpret regional data. It does not open a DBMR or drive a cursor. The [private duplicate](ClosuresAreAPoorMansObjects.md#the-next-caller-really-does-arrive-tomorrow) breaks agreement while keeping both tariffs live.
+
+### What agreement during a drive means
+
+Take a fresh fixture with a fixed cap of 100. Route A has seats priced 120, 80 and 80. Route B has one seat priced 90. The route source takes void feedback. A seat source takes Boolean feedback for *that route*. A filter replies true upstream on rejection. On acceptance it relays the consumer's ordinary reply. Each opened cursor defers its close. Both 80s are independent seats.
+
+| Terminal behavior | Offers reaching terminal | Effect on traversal |
+| --- | --- | --- |
+| Always reply true | A's two 80s, then B's 90 | Both route-specific seat cursors open and close. The route cursor closes last. |
+| Reply false at the first 80, then true | A's first 80, then B's 90 | False closes A's seat traversal. The outer route source advances to B. |
+| Return outward at the first 80 | A's first 80 | That seat receives no normal reply. A's seat cursor then the route cursor close. The caller receives 80. B never opens. |
+
+**Bounded proposition.** Consider the finite serial fragment consisting of a route enumeration, a per-route seat enumeration and a fare filter. Compare a scoped connection with a regional implementation after each has prepared successfully. Give both the same ordered inputs, binding contract, receiver mutations and effect responses, compatible method meanings, fresh traversal-local state, and the same terminal with a valid synchronous control destination. Assume successful cursor acquisition and cleanup for this fixture. The two implementations have the same drive trace when they execute the stages above. Observe policy reads or service requests at the points promised by the contract, ordered offers including duplicates, replies, cursor opens and closes, and the caller's result or escaping checked failure. Internal loads of a plan field are outside this domain trace.
+
+**Argument.** Start with no route open in either implementation. An empty route stream closes without an offer. On opening a route, the two executions reach the same next seat with the same live cursors. A rejected seat records the same policy decision and receives true without invoking the terminal. For an accepted seat, both invoke the current terminal once. True advances both to the next seat. False takes both to the same route boundary, where the seat cursor closes. An outward return bypasses both normal reply paths and unwinds the active cursors from inner to outer. An uncaught checked failure from the receiving body gives the same cleanup prefix and propagates to its eligible handler. Normal exhaustion closes the seat cursor and continues the argument on the remaining routes. These cases exhaust the finite traversal. Reconstructing a result list alone would miss the false/return distinction. [Reference traversal and cleanup](https://github.com/e-wrks/cod-lang/blob/main/design/ProducersAndTransformers.md#one-fare-search-three-spellings) · [Three first-seat continuations](https://github.com/e-wrks/eps/blob/main/papers/ClosedEventPipelines.md#three-continuations-at-the-first-acceptable-seat)
+
+### Where the equivalence ends
+
+Let a builder return, then ask another caller to drive the same plan twice. A lexical connection depending on the builder's activation has lost a required dependency. The regional version can put its typed root in a caller-supplied writable G, or give the caller the owning region with a valid entry root. Its method accepts a fresh input and fresh callbacks on each call. A same-owner edge preserves target identity. Copying bits for an eligible scalar preserves its value. Importing a graph from another owner needs a domain transfer or lookup with a stated identity contract. These choices matter even for an in-memory region. Reopening a published DBMR adds data layout, root validation and compatible method interpretation as further prerequisites. [Regional graph transfer](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalAndLexicalStorageRefactor.md#graph-transfer-with-growing-source-or-destination) · [Result owners](https://github.com/e-wrks/cod-lang/blob/main/design/ConstructionAndAcquisition.md#result-bound-owners-and-ordinary-liveness)
+
+Reentry supplies a second test. Give a rule a two-offer limit. Drive it again from inside its first terminal, with fresh input and an independent terminal. Each drive should have two offers available. A shared mutable “remaining” field lets one drive deplete the other. A stored configured limit and an invocation-local counter implement the stated contract. A customer-wide quota has a different, legitimate contract and needs an explicitly shared owner and a defined update order. The paper's drive claim also leaves preparation effects, allocation failures, cleanup failures and publishing costs to separate observations.
+
+An event gateway faces the same question across a longer interval. A live gateway and a replay driver can share “decode frames, then normalize.” If admission chooses a site for a later Actor turn, the queue or the admitted data must preserve that choice. Delivery supplies fresh execution context. Sending two readings to one site can raise an alarm where splitting them between two sites stays quiet. Equal normalized readings at admission would miss the error. [Live and replay ingress](https://github.com/e-wrks/eps/blob/main/papers/EventEffectPropagation.md#one-ingress-plan-for-live-and-replay) · [Worker observations](https://github.com/e-wrks/eps/blob/main/papers/EventEffectPropagation.md#a-worker-that-can-distinguish-the-histories)
+
+### How to challenge the traversal argument
+
+Retaining a specific tariff fixes which receiver a later drive uses. Retaining the rest of an *active* drive also requires a record of where to continue and where to return each answer. The [filing example](../applications/monad/README.md#what-can-you-repeat) uses its caller’s body twice. The [fixed-answer machine](examples/TailTransfer.hs) represents each return path explicitly.
+
+The [closed-pipeline study](https://github.com/e-wrks/eps/blob/main/papers/ClosedEventPipelines.md#where-a-closed-event-pipeline-ends) and [open-network study](https://github.com/e-wrks/eps/blob/main/papers/EventEffectPropagation.md#connecting-two-closed-drives) extend the drive comparison to a seat admitted for later audit. Their joint [Event Processing Systems plan](https://github.com/e-wrks/eps/blob/main/design/EventProcessingSystems.md) uses that boundary to investigate what a local stage and its deployment adapters can share.
+
+The traversal traces above are hand derivations. The [developer guide](../docs/BuildingReusableDomainOperations.md#review-the-change-with-a-small-inventory) gives the caller's side of these proposed experiments.
+
+1. Instrument both drive implementations with cursor identities and normal replies. Exercise an empty route, duplicate prices, a false reply, an outward return and a checked failure. Compare ordered events up to the stated observation boundary.
+2. Drive the regional plan after its builder has returned and again during reentry. Check the lexical escape diagnostic separately. Reopen a data-only graph and repeat with a compatible reader. A stale callback, lost root or shared per-drive counter fails its corresponding case.
+3. Compare the two representations on a real change request. Add an audit terminal, then replace a live source with replay. Record changed declarations, duplicated policy code and protocol adapters. These measurements could support or qualify the productivity rationale in the companion guide.
+
+### Related work on representing behavior
+
+Danvy and Nielsen study how defunctionalization represents functions as data and recovers application through an interpreter. CoD gives a domain-library author a related source-level choice. The added questions here are which actual owner keeps the graph valid, when its policy is bound, and which synchronous control destinations each execution supplies. A general transformation, full parser equivalence and measured development-cost results remain open research. [Danvy and Nielsen, *Defunctionalization at Work* (2001)](https://doi.org/10.7146/brics.v8i23.21684)
+
+Brachthäuser, Schuster and Ostermann use second-class functions and capabilities to reason about the safe use of effect handlers. Their work gives a point of comparison for passing an operation a caller-supplied capability during a bounded execution. Tofte and Talpin use a stack of regions in a translation of a typed call-by-value language. Their storage semantics supplies another comparison for lifetimes. The CoD case combines scoped control with an explicitly owned application graph that another client may reopen. Its review obligation spans both lifetimes and the domain's decision about which values or identities survive. [*Effects as Capabilities* (2020)](https://doi.org/10.1145/3428194) · [*Implementation of the Typed Call-by-Value λ-Calculus Using a Stack of Regions* (1994)](https://doi.org/10.1145/174675.177855)
+
+The fare experiment holds the instruction vocabulary fixed and varies what is supplied to a run. We can now change the vocabulary itself. Which parts of the warehouse machine would a second domain team have to define again?
 
 ## A second domain team defines an editorial release language
 
@@ -455,7 +554,7 @@ A readable projection can omit those details if it marks its boundary. A complet
 exchange format would have to recover them. In paper notation the editor takes and
 returns a `Program<Orders → Decisions>`. The executor subsequently runs the successor on
 orders. Separating these two roles lets an AI help write a CoD editor without giving it
-inventory authority. [Readable views and complete exchange](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#82-可读视图与完整交换形式)
+inventory authority. [Readable views and complete exchange](https://github.com/e-wrks/cod-lang/blob/main/design/SemanticEditing.md#structural-diff)
 
 The planner's later request changes just one decline edge. The viewer should show the
 field, its old and new targets and both incoming edges at F. If a retail-only filter hides
@@ -482,13 +581,13 @@ proc reserve_backup_for_urgent(region draft:Routing) {
     assert retail is not urgent;
     assert retail isa TryWarehouse;
     assert urgent isa TryWarehouse;
-    assert retail.warehouse == 1u64;
-    assert urgent.warehouse == 3u64;
+    assert retail.warehouse == 1;
+    assert urgent.warehouse == 3;
 
     ref backup = retail.on_decline;
     assert backup is urgent.on_decline;
     assert backup isa TryWarehouse;
-    assert backup.warehouse == 2u64;
+    assert backup.warehouse == 2;
     ref stop = backup.on_decline;
     assert stop isa Backorder;
 
@@ -500,7 +599,7 @@ The assignment changes a stored reference field in the selected retail node. All
 
 The caller pins the published base revision and forks its reachable graph into a fresh writable region through a domain graph-transfer operation that preserves sharing. A borrowed target in the published base cannot become a stored physical edge in the draft. Between revisions, selected nodes must be related by the editor's recorded correspondence or a domain identity whose scope is declared. Two independently opened regions have distinct actual owners even when they represent corresponding policy nodes. The rectangular labels in the figure illustrate this correspondence without fixing an ID format. [Explicit graph transfer](https://github.com/e-wrks/cod-lang/blob/main/design/DomainLanguageDesign.md#dl-03) · [Checked owner and locator identity](https://github.com/e-wrks/cod-lang/blob/main/design/RegionalAndLexicalStorageRefactor.md#reference-identity-and-the-is-operator)
 
-An AI assistant can generate the CoD routine from the planner's request and the inspected node relationships. Before it runs, the workbench supplies only the pinned input, a writable draft and the declared editing operations required for the task. The separately maintained checker should verify the resulting graph and compute its changes against the base. A preview can evaluate the old and new policy with a trace-recording reservation fixture. These are proposed workbench capabilities. Being able to write CoD source does not confer inventory credentials. The review record must say which capabilities the editor and preview actually received. [Authority and review](https://github.com/e-wrks/cod-lang/blob/main/design/Manifesto.md#103-权限审阅与执行分离)
+An AI assistant can generate the CoD routine from the planner's request and the inspected node relationships. Before it runs, the workbench supplies only the pinned input, a writable draft and the declared editing operations required for the task. The separately maintained checker should verify the resulting graph and compute its changes against the base. A preview can evaluate the old and new policy with a trace-recording reservation fixture. These are proposed workbench capabilities. Being able to write CoD source does not confer inventory credentials. The review record must say which capabilities the editor and preview actually received. [Authority and review](https://github.com/e-wrks/cod-lang/blob/main/design/SemanticEditing.md#审阅与发布)
 
 <a id="the-program-edit-and-the-business-result"></a>
 <a id="allocation-and-independent-reporting"></a>
@@ -553,6 +652,8 @@ and bounded visual review retain that precision as new domain vocabularies are a
 [Zirintsis, Kirby and Morrison, *Hyper-code revisited*](https://research-portal.st-andrews.ac.uk/en/publications/hyper-code-revisited-unifying-program-source-executable-and-data/)
 
 ## Conclusion
+
+An HLVM separates three responsibilities. OOP makes the owner and state of each instruction explicit. OsOP lets a library specify the joint behavior of the operands. COP bounds the effects that a caller must be ready to supply dynamically. The fare experiment isolates one consequence. A scoped callback and a regional plan each supported all three binding policies. The finite traversal argument additionally requires matching replies, control destinations and cleanup under the stated assumptions. A callback cannot run after its supplying activation ends. A rooted plan can serve the next caller with fresh bindings and run state.
 
 A domain language can ship a new program as data when its interpreter already gives meaning to the instructions and their typed connections. Compatibility therefore includes the interpretation of each required operation. An image-local type index can direct the reader to that interpretation. The reader must also accept previously unseen combinations of supported instructions. The recursive grammar experiment exercises this distinction for a small vocabulary. For deeper inputs, an interpreter can separate the cost of dispatch from the space occupied by unfinished grammar operations. The proposed stack and storage measurements would test that separation.
 

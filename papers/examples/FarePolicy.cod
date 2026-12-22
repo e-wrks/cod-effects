@@ -1,0 +1,62 @@
+using symbol "std:io" @print
+val symbol @limit:UInt64;
+
+data Tariff { maximum:UInt64 }
+data Quote { maximum:UInt64 }
+data Live { ref tariff:Tariff }
+data Current {}
+
+func live_limit(plan:const Live in G) -> UInt64 ∀[const owner G] { return plan.tariff.maximum }
+proc current_limit(plan:const Current in G) -> UInt64 ∀[const owner G] { return @limit }
+region Catalog { ref slot:Tariff, ref quote:Quote, ref live:Live, ref current:Current }
+
+proc prepare() -> own region :Catalog {
+    return make region g:Catalog {
+        slot = make Tariff in g { maximum <- 100:UInt64 }
+        quote = make Quote in g { maximum <- g.slot.maximum }
+        live = make Live in g { tariff = g.slot }
+        current = make Current in g {}
+    }
+}
+
+# Encode the ordered subset of [80, 95] as 0, 80 or 8095.
+func offers(maximum:UInt64) -> UInt64 {
+    if (maximum < 80) { return 0 }
+    if (maximum < 95) { return 80 }
+    return 8095
+}
+
+proc drive(here switch_slot() -> void, here edit() -> void, here read() -> void) -> void {
+    effect @limit <- 90:UInt64
+    switch_slot()
+    read()
+    edit()
+    read();
+    {{
+        effect @limit <- 60:UInt64
+        read()
+    }};
+    read()
+}
+
+proc compare() -> void {
+    own region g:Catalog <- prepare()
+    val quoted <- g.slot.maximum
+    ref selected = g.slot
+    ref y = make Tariff in g { maximum <- 90:UInt64 }
+    effect @limit <- 110:UInt64
+    drive(
+        () => {{ (g.slot = y):void }},
+        () => {{ (selected.maximum <- 70:UInt64):void }},
+        () => {{
+            behave @print(offers(quoted))
+            behave @print(offers(selected.maximum))
+            behave @print(offers(@limit))
+            behave @print(offers(g.quote.maximum))
+            behave @print(offers(live_limit(g.live)))
+            behave @print(offers(current_limit(g.current)))
+            behave @print(offers(g.slot.maximum))
+        }})
+    assert @limit == 110
+}
+compare();
