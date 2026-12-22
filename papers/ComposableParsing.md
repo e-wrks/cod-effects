@@ -275,7 +275,7 @@ The two frame rules can trade places because they recognize different delimiters
 
 For a counted payload, ordinary sequencing gives the next reader exactly the information it needs. For input-dependent nesting, the typed loop lets two expression grammars share the work of saving operands and returning to unfinished lists. Its stack bound requires bounded callbacks. The cost moves into storage for pending work, diagnostic evidence and results, including abandoned drafts. On these inputs the handwritten reader traded a larger native stack at depth for lower median times at 1,000 operations. This comparison measures two readers under one choice policy. It cannot isolate the cost of changing that policy.
 
-One [manifest check](#which-hints-survive-a-failed-recovery) still expects a hint that the regular reader drops after recovery fails. These experiments cover scalar handoffs between parser actions and an ordinary procedure that delivers a source and node together. They leave open general borrowed results through composed actions, unbounded recursion in user code, new operations in a prebuilt reader and the cost of a production parser. A useful next comparison would reclaim failed drafts while checking that the next line, saved diagnostics and surviving loans remain valid.
+In [four manifest cases](#which-hints-survive-a-failed-recovery) the regular reader still drops an expected hint after recovery fails. These experiments cover scalar handoffs between parser actions and an ordinary procedure that delivers a source and node together. They leave open general borrowed results through composed actions, unbounded recursion in user code, new operations in a prebuilt reader and the cost of a production parser. A useful next comparison would reclaim failed drafts while checking that the next line, saved diagnostics and surviving loans remain valid.
 
 ## Experiments and measurements
 
@@ -338,11 +338,22 @@ The [84 samples](examples/ParsingRegular.csv) contain those 60 batches and a sep
 
 The regular [counted-byte driver][regular-count] checks a 65,535-byte request against an exact fit and a window one byte short. A failed read must leave the previous span intact and report the first missing byte. Five processes each ran direct, repeated, repeated and direct batches. Averaging each pair within a process gives median milliseconds per batch of 0.261 (0.257–0.365) and 249.844 (243.462–257.467). The [samples marked `regular`](examples/ParsingCounts.csv) measure this operation alone.
 
-The [full manifest driver][manifest-probe] exposed a separate discrepancy. To reproduce it at [47b5362][regular], follow the [source-driver instructions][manifest-build] and compare the unedited `IndexedManifest.cod` output with the substituted reader in [`check-count.sh`][count-check]. The unchanged reader and its one-byte variant each returned zero in four positions that expected 14395455, 22, 16 and 17. On `frame broken [x]:abc`, the failed choice restored byte 0 and retained byte 14 for the error and recovery. The driver then tried a route as a recovery, observed the failure and required a `route` hint at byte 0. The continuation was empty. In all four cases the selected diagnostic lay beyond byte 0. The [implementation of observing][observing] clears the continuation and adds hints from the saved failure only at the current offset.
+The [full manifest driver][manifest-probe] exposed a separate discrepancy. To reproduce it at [47b5362][regular], follow the [source-driver instructions][manifest-build] and compare the unedited `IndexedManifest.cod` output with the substituted reader in [`check-count.sh`][count-check]. The unchanged reader and its one-byte variant each returned zero for [four cases](https://github.com/e-wrks/cod-seed/blob/47b5362961be71025755dbc3dc0d28f429e4940a/workloads/level-3/transfer-manifest/IndexedManifest.cod#L815-L835).
+
+| Case | Expected result | Frame error and recovery byte | Expected hint at byte 0 |
+| --- | ---: | ---: | --- |
+| `Recover` | 14395455 | 14 | `route` |
+| `Oversize` | 22 | 22 | `route` |
+| `LengthAdjacent` | 16 | 16 | `route` |
+| `LengthSpaced` | 17 | 17 | `route` |
+
+In `Recover`, the [result](https://github.com/e-wrks/cod-seed/blob/47b5362961be71025755dbc3dc0d28f429e4940a/workloads/level-3/transfer-manifest/IndexedManifest.cod#L463-L471) encodes four error offsets, 14, 39, 54 and 55. The hint check concerns the first line, `frame broken [x]:abc`. The [declaration choice](https://github.com/e-wrks/cod-seed/blob/47b5362961be71025755dbc3dc0d28f429e4940a/workloads/level-3/transfer-manifest/Manifest.cod#L69-L80) tries the frame at byte 0 and fails on `x` at byte 14. The route alternative starts at 0 and immediately misses `route`. That miss supplies the expected entry hint. Recovery tries the route reader again, this time at byte 14, and fails.
+
+After `observing`, the driver expects the cursor and the `route` hint at byte 0, with the original frame diagnostic and recovery position still at 14. The continuation was empty. In all four cases the selected diagnostic lay beyond byte 0. The [implementation of observing][observing] clears the continuation and adds hints from the saved failure only at the current offset.
 
 In a diagnostic run we recorded the missing hint separately and let the remaining checks finish. The four aggregate results then matched the original expectations. We exclude the aggregate manifest check from the successful replay. The [choice contract][choice] describes hints on empty success. This case follows exhaustion and a failed recovery.
 
-The [production parser plan](https://github.com/e-wrks/cod-lang/blob/main/design/ProductionCompilerRoadmap.md#the-production-parser) requires `e-wrks/cod` to preserve the `route` hint at entry while returning the deeper frame diagnostic. When its pcl is ready, rerun all four cases with the hint check enabled and report the production results here alongside the bootstrap observations.
+The [production parser plan](https://github.com/e-wrks/cod-lang/blob/main/design/ProductionCompilerRoadmap.md#preserving-diagnostic-hints-after-failed-recovery) requires `e-wrks/cod` to preserve the `route` hint at entry while returning the deeper frame diagnostic. When its pcl is ready, rerun all four cases with the hint check enabled and report the production results here alongside the bootstrap observations.
 
 ### What the external comparisons tell us
 
