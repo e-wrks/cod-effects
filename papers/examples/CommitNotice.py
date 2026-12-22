@@ -3,12 +3,13 @@
 Run from the repository root with Python 3.13 and uv
     uv run --with Django==5.2.20 python papers/examples/CommitNotice.py
 
-Each row prints the separate helper calls followed by the inlined version.
 Without the outer block, each iteration commits before the next assignment.
 With it, the inner blocks are savepoints. Rolling back the second discards
 its callback while the first callback can still read the loop binding.
 See https://docs.djangoproject.com/en/5.2/topics/db/transactions/#savepoints
 """
+
+from functools import partial
 
 import django
 from django.conf import settings
@@ -20,37 +21,55 @@ settings.configure(DATABASES={
 django.setup()
 
 
-def register_one(send, recipient):
-    transaction.on_commit(lambda: send(recipient))
+def make_callback(send, recipient):
+    return lambda: send(recipient)
 
 
-def register(send, separate, reject_last):
-    for recipient in (17, 42):
+def register(send, form, reject_last, rebind):
+    for recipient in ("Jo", "Lin"):
         with transaction.atomic():
-            if separate:
-                register_one(send, recipient)
+            if form == "helper":
+                callback = make_callback(send, recipient)
+            elif form == "inline":
+                callback = lambda: send(recipient)
+            elif form == "partial":
+                callback = partial(send, recipient)
             else:
-                transaction.on_commit(lambda: send(recipient))
-            if reject_last and recipient == 42:
+                raise ValueError(form)
+            transaction.on_commit(callback)
+            if reject_last and recipient == "Lin":
                 transaction.set_rollback(True)
+    if rebind:
+        recipient = "Sam"  # No callback is registered for Sam.
 
 
-def replay(batch, separate, reject_last):
+def replay(form, *, batch=True, reject_last=False, rebind=False):
     sent = []
     if batch:
         with transaction.atomic():
-            register(sent.append, separate, reject_last)
+            register(sent.append, form, reject_last, rebind)
             assert sent == []
     else:
-        register(sent.append, separate, reject_last)
+        register(sent.append, form, reject_last, rebind)
     return sent
 
 
-for name, batch, reject_last, expected in [
-    ("one commit per recipient", False, False, ([17, 42], [17, 42])),
-    ("one outer commit", True, False, ([17, 42], [42, 42])),
-    ("outer commit, roll back 42", True, True, ([17], [42])),
+forms = ("helper", "inline", "partial")
+print("Recipients in column order", *forms)
+for name, options, expected in [
+    ("commit each", {"batch": False}, (["Jo", "Lin"], ["Jo", "Lin"], ["Jo", "Lin"])),
+    ("commit batch", {}, (["Jo", "Lin"], ["Lin", "Lin"], ["Jo", "Lin"])),
+    ("roll back Lin", {"reject_last": True}, (["Jo"], ["Lin"], ["Jo"])),
+    ("rebind to Sam", {"rebind": True}, (["Jo", "Lin"], ["Sam", "Sam"], ["Jo", "Lin"])),
 ]:
-    actual = tuple(replay(batch, separate, reject_last) for separate in (True, False))
+    actual = tuple(replay(form, **options) for form in forms)
     print(name, *actual)
     assert actual == expected
+
+
+# Binding an object preserves its identity. A later edit is still observable.
+record = {"name": "Jo"}
+read_record = partial(dict.get, record, "name")
+read_name = partial(str, record["name"])
+record["name"] = "Lin"
+assert (read_record(), read_name()) == ("Lin", "Jo")

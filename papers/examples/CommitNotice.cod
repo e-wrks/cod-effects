@@ -1,35 +1,49 @@
 # cod-booter --check-declarations papers/examples/CommitNotice.cod
 # cod-booter --run papers/examples/CommitNotice.cod
-# Print the recipients and then the count. Expect 17 42 2 and 17 1.
-# Pass batch.second twice to deliver to observe 42 42 2 and 42 1.
+# Check the recipient names in each preview, then print its count (2 and 1).
+# Passing batch.second twice to deliver should fail the first name check.
 default UInt64
+using "cod/operators" { Eq, (==) }
+using "string" StringBuilder
 using symbol "std:io" @print
 
-data Notice { recipient:UInt64 }
+data Notice { recipient:String }
 region Batch { ref first:Notice, ref second:Notice }
 
-proc prepare(a:UInt64, b:UInt64) -> own region :Batch {
+proc prepare() -> own region :Batch {
     return make region g:Batch {
-        first = make Notice in g { recipient <- a }
-        second = make Notice in g { recipient <- b }
+        first = make Notice in g { recipient = make String("Jo") in g }
+        second = make Notice in g { recipient = make String("Lin") in g }
     }
 }
 
-proc deliver(here send(id:UInt64) -> void, first:const Notice in G,
+proc deliver(here send(notice:const Notice in G) -> void, first:const Notice in G,
     second:const Notice in G, keep_second:bool) -> void ∀[const owner G] {
-    send(first.recipient)
-    if (keep_second) { send(second.recipient) }
+    send(first)
+    if (keep_second) { send(second) }
 }
 
-proc replay(keep_second:bool) -> void {
-    own region batch:Batch <- prepare(17, 42)
+proc append(preview:StringBuilder in P, notice:const Notice in G) -> void ∀[owner P, const owner G] {
+    preview.writeUtf8(notice.recipient)
+    preview.writeUtf8("\n")
+}
+
+func same(a:const T in A, b:const T in B) -> bool ∀[T, Eq[T], const owner A, const owner B] {
+    return a == b
+}
+
+proc replay(keep_second:bool, expected:const String in T) -> void ∀[const owner T] {
+    own region batch:Batch <- prepare()
+    const ref preview = make StringBuilder()
     val count <- 0
-    deliver(batch.first, batch.second, keep_second) (id) => {{
+    deliver(batch.first, batch.second, keep_second) (notice) => {{
         count <-:+ 1
-        behave @print(id)
+        append(preview, notice)
     }}
+    const ref names = make String(preview)
+    assert same(names, expected)
     behave @print(count)
 }
 
-replay(true);
-replay(false);
+replay(true, "Jo\nLin\n");
+replay(false, "Jo\n");

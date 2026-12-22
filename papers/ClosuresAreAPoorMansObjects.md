@@ -6,56 +6,69 @@
 
 **Control never escapes. State can.** When state escapes, represent it with objects the machine can track and use directly.
 
-How much of a program must a maintainer understand to remove a two-line helper? We reduce a reported mail bug to two edits. One changes how long a callback waits. The other changes which binding it reads. Either edit alone preserves the recipients. Together they send both messages to the same person. CoD¹ makes the distinction visible at the call site. A `here` body can borrow a live caller’s state. A notice records the decision that must survive.
+When a callback outlives the call that created it, what survives of the original decision? In a reported mail bug, each recipient got a separate callback, yet every message went to the same person. We show how a binding can survive even as its value changes, and how partial application makes the intended choice explicit. We use this example to ask when direct lexical access suffices in CoD¹ and when a program needs an object of its own.
 
 ## Can I inline this helper?
 
-A [developer registering mail for delivery after commit](https://github.com/carljm/django-transaction-hooks/issues/17) found that every message went to the last recipient. The debugger showed a different function for each message. Even after fixing the bug, the developer worried about putting a loop around any function that might register a callback somewhere inside.
+A [developer registering mail for delivery after commit](https://github.com/carljm/django-transaction-hooks/issues/17) saw a distinct function for each message in the debugger. Yet the last recipient got all the mail. Even after fixing the bug, the developer worried about putting a loop around another function that registered callbacks.
 
-In our reduction, `on_commit` schedules a call for the end of the transaction. The loop calls this helper once for 17 and once for 42.
-
-```python
-def register_one(send, recipient):
-    on_commit(lambda: send(recipient))
-```
-
-A maintainer inlines the helper. We omit the commit boundaries for a moment.
+In our reduction, Jo and Lin are the intended recipients. Each call to `on_commit` schedules a callback for the next successful commit. A maintainer wants to inline a helper that seems to do very little.
 
 ```python
+def make_callback(send, recipient):
+    return lambda: send(recipient)
+
 def register_both(send):
-    for recipient in (17, 42):
-        on_commit(lambda: send(recipient))
+    for recipient in ("Jo", "Lin"):
+        on_commit(make_callback(send, recipient))
 ```
 
-Another maintainer changes the caller to commit the whole batch together. Neither maintainer changes the expression that sends the mail.
+Replace the last line with `on_commit(lambda: send(recipient))`. If each iteration commits before the next one starts, both versions work. Now another maintainer wraps the whole call in one transaction. The callbacks will run after `register_both` returns.
 
-| When the caller commits | With the helper | After inlining |
-| --- | --- | --- |
-| After each recipient | 17, 42 | 17, 42 |
-| After the loop | 17, 42 | **42, 42** |
+**The helper gave each recipient a separate binding.** Each call created a fresh parameter that its closure kept alive. After inlining, both functions share one [closure cell](https://docs.python.org/3.13/reference/datamodel.html#function.__closure__) for the loop variable. The first iteration binds `recipient` to `"Jo"`. The second rebinds it to `"Lin"`. Each callback reads the cell when it runs. [The maintainer’s explanation](https://github.com/carljm/django-transaction-hooks/issues/17#issuecomment-69368533)
 
-**The helper was providing storage.** Each call gave `recipient` a fresh binding. Inlining left two closures reading one binding. Committing each iteration hid the difference because the first callback ran before the next assignment. With one commit, the first callback read the second recipient. [The maintainer’s explanation](https://github.com/carljm/django-transaction-hooks/issues/17#issuecomment-69368533)
+Try one more assignment, `recipient = "Sam"`, after the loop but before returning. Nobody registered a message for Sam. Both inlined callbacks send to Sam. **Keeping a binding alive gives a later call access to whatever that binding holds then.** The programmer wanted to preserve what it held at registration.
 
-To approve a local edit, the reviewer had to look *outward* for the caller that decides when the callback runs and *inward* for the call that gives each recipient a separate binding. Moving either boundary changed the meaning of code on the other side. Neither boundary appeared in `send(recipient)`.
+## Choose the recipient now, send later
 
-For integer IDs, Python’s `lambda recipient=recipient: send(recipient)` settles the choice at registration. Our [runnable reduction](examples/CommitNotice.py) also rolls back the second registration. Only the first callback survives. In the inlined version it still sends to 42.
+Python’s [partial application](https://docs.python.org/3.13/library/functools.html#partial-objects) expresses that intent directly.
+
+```python
+from functools import partial
+
+def register_both(send):
+    for recipient in ("Jo", "Lin"):
+        on_commit(partial(send, recipient))
+```
+
+Python evaluates `recipient` at registration. Each call to `partial` returns a separate callable object that stores `send` and the selected argument. Inspect their `.args` fields and you will find `("Jo",)` and `("Lin",)`. Calling either object needs no further lookup of `recipient`. [Django illustrates this form for commit callbacks](https://docs.djangoproject.com/en/5.2/topics/db/transactions/#performing-actions-after-commit).
+
+| [Replay](examples/CommitNotice.py) | Helper | Inlined lambda | Partial application |
+| --- | --- | --- | --- |
+| Commit each iteration | Jo, Lin | Jo, Lin | Jo, Lin |
+| Commit after return | Jo, Lin | Lin, Lin | Jo, Lin |
+| Rebind to Sam before return, then commit | Jo, Lin | **Sam, Sam** | Jo, Lin |
+
+Why prefer `partial` when the helper also works? A reviewer can see at registration exactly which argument the program keeps. With the lambda, even a reviewer who knows Python’s rules must find the call that creates the binding, the writes that can reach it and the caller that decides when it will be read.
+
+The choice of argument still matters. Binding a mutable record lets the later call see edits to that record. Binding its immutable name string preserves the name selected now.
 
 ## Which call has to stay alive?
 
-The chosen recipient’s ID has to survive registration. A count of messages sent during a preview has a different lifetime. A second preview should start at zero. Why make the reviewer trace both through the same chain of callbacks?
+Now suppose we also want a running count during a preview. The second visit must see the first visit’s update to the counter. A second preview should start at zero. Here the very sharing that misdirected the mail is useful.
 
-In [CommitNotice.cod](examples/CommitNotice.cod), `prepare` writes each ID into a `Notice` and returns the region that owns the notices. Its local bindings can expire. Later, the preview supplies a body to `deliver`.
+In [CommitNotice.cod](examples/CommitNotice.cod), `prepare` records each name in a `Notice` and returns the region that owns the notices. The Python `partial` binds both the recipient and `send` at registration. Here we keep just the name. The preview supplies the sending operation later, when it calls `deliver`.
 
 ```cod
+const ref preview = make StringBuilder()
 val count <- 0
-deliver(batch.first, batch.second, keep_second) (id) => {{
+deliver(batch.first, batch.second, keep_second) (notice) => {{
     count <-:+ 1
-    behave @print(id)
+    append(preview, notice)
 }}
-behave @print(count)
 ```
 
-The library knows which notices to visit. Only the caller needs to know about the counter. **`here` is CoD¹’s solution to this use of a closure.** The caller’s body has [direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access) to `count`. The library accepts it through `here send(id:UInt64) -> void`. The library may invoke the body or forward it through another `here` parameter. It cannot save it for a later preview.
+The library knows which notices to visit. Only the caller needs to know about the preview and its counter. **`here` is CoD¹’s solution to this use of a closure.** The caller’s body has [direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access) to `count`. The library accepts it through `here send(notice:const Notice in G) -> void`. The library may invoke the body or forward it through another `here` parameter. It cannot save it for a later preview.
 
 A forwarding call can even retire first. The original supplying invocation, the slots and owners the body uses, and its control destinations must remain live. Keeping a slot alone cannot restore a departed caller’s return destination. The [forwarding experiment](examples/FareChecks.md#which-call-has-to-stay-alive) moves retirement up one call to show where this breaks.
 
@@ -73,8 +86,8 @@ The example takes the commit decision as input and uses a plain procedure with a
 
 ## Conclusion
 
-A language can support both escaping closures and nonescaping parameters. The Python repair is economical. CoD¹ excludes closure values and pays for extra declarations in its [explicit object model](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction) so a maintainer tracing what survives a call can rule out every `here` body and inspect the retained objects.
+The recipient and the counter need opposite promises. Keep the recipient chosen earlier. Read the counter as it stands now. Python’s `partial` makes the first promise visible in a callable object. In CoD¹ the `here` parameter lets a caller safely share its local counter for the duration of a preview. By excluding closure values, CoD¹ commits to one [object model](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction) for the state that must survive. A maintainer tracing that state can rule out every `here` body as a stored callback.
 
-Pass `batch.second` twice and CoD¹ still accepts the program. We reproduced **42, 42** that way. The wrong choice is visible in one call. Whether reviewers find it faster remains an empirical question.
+Pass `batch.second` twice and the program still type-checks. We got **Lin, Lin**. The count was right, but the check against the expected names failed. The wrong choice is visible in one call. Whether reviewers find it faster remains an empirical question.
 
 Who should get the mail in the first place? [Objects Are a Poor Man’s Closures](ObjectsAreAPoorMansClosures.md) asks why answering that question should require designing a batch at all.
