@@ -6,7 +6,7 @@
 
 **Control never escapes. State can.** When state escapes, represent it with objects the machine can track and use directly.
 
-Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two pending callbacks share one recipient binding. We try the same edit in CoD¹. Each iteration still constructs a callable object with its own recipient. Reproducing the bug requires an explicit shared object and a write that changes whom the first callback will reach. We then use Zulip’s delayed notifications to ask what the receiver should own. In our Python model the bound method also keeps the original queue. A CoD¹ model separates the batch rule from the choice of queue so a caller can preview the same saved actions.
+Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two pending callbacks share one recipient binding. We try the same edit in CoD¹. Each iteration still constructs a callable object with its own recipient. Reproducing the bug requires an explicit shared object and a write that changes whom the first callback will reach. We then use Zulip’s delayed notifications to ask what the receiver should own. In our Python model the bound method also keeps the original queue. A CoD¹ model separates the batch rule from the choice of queue so a caller can preview the same saved actions. We ask what it would mean for dependency injection to have zero overhead for both the machine and the maintainer.
 
 ## Can I inline this helper?
 
@@ -259,6 +259,8 @@ assert sent == 1 && skipped == 0
 
 Each row counts only new submissions. The replays also put the messages in different topics and check that Jo gets two separate emails in order. Run [`Batch.py`](examples/notification-batch/Batch.py) with Python and [`__main__.cod`](examples/notification-batch/__main__.cod) with `cod-booter --run`. Both use in-memory spools. The CoD¹ replay prints `4` for one preview, one live submission and two separate submissions.
 
+### Dependency injection, taken seriously
+
 An OO design can make the same separation. A worker that controls the call signature could use an injected planner and pass the queue explicitly.
 
 ```python
@@ -266,7 +268,30 @@ for envelope in planner.plan(batch, reads):
     spool.submit(queue, envelope)
 ```
 
-That is a good choice when the worker makes the call. Our commit queue already holds zero-argument callbacks. Binding `queue` into each callback when it is created brings back the preview problem. [OsOP](OsOP.md#the-extra-letter) lets a third module define the joint operation over existing types. COP lets the caller choose the destination around a whole invocation, including calls made several levels down. This works only if every submission on that path honors the installation.
+Our commit queue already holds zero-argument callbacks. An OO application can inject a provider that resolves the queue when a callback runs. This works too. A maintainer now needs to know which dependency the application selects when it assembles the worker, which one the provider resolves on each call, and how far a temporary override reaches.
+
+[OsOP and COP](OsOP.md#the-extra-letter) give dependency injection a first-class vocabulary. The `knowhow` head `Digest[Pending, Reads]` names the contract for the joint operation on those types. The selected implementation supplies `plan`. The action’s `with Mail` bounds the effects it may require. The scoped `effect` supplies the queue for this invocation. The vocabulary a reviewer uses to explain the design is also the vocabulary the compiler checks.
+
+### Zero overhead for whom?
+
+Imagine moving Jo’s job into a library. **How much of the original application’s dependency injection scheme must the next author reconstruct?** Our target is zero. The author still needs to understand what a digest means and when a preview should end. The language contracts should carry everything else needed to select the operation and supply its effects.
+
+We made four independent edits to the [CoD¹ replay](examples/notification-batch/__main__.cod). For the first three, the compiler can answer a question a maintainer might otherwise have to trace through several calls.
+
+| Edit | What the booter observed |
+| --- | --- |
+| Import `Digest` and `plan` from `Policy.cod` alone, omitting the implementation in `Digest.cod`. | Declaration checking rejected the call to `plan` for lack of a matching implementation. |
+| Give the saved actions an empty cap while `enqueue` still reads `Mail::@queue`. | Checking the first action reported the missing queue symbol. |
+| Keep the preview installation and remove the outer live installation. | The checker could no longer establish a supply for the queue after preview. |
+| Make `enqueue` always write the live queue ID. | Declaration checking succeeded. The preview assertion failed. |
+
+The last edit is the limit of the argument. A cap bounds what an action may request. It cannot make the action consult the queue. A reviewer still has to ask whether preview reached the intended destination.
+
+**For people**, a zero-overhead abstraction lets a maintainer reason about the operation, its requirements and their scope without having to simulate a project’s injection mechanism mentally.
+
+**For the machine**, the same principle means paying no more than equivalent hand-written code for the operation, the queue selection and the restoration of the previous queue. A [cap has no runtime payload](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#cap-declarations-and-parameters). The queue value and the work of making it available still matter.
+
+These are two design goals. The replay shows which obligations the checker discharges. Establishing the performance claims would require comparing generated code and observing maintainers making equivalent changes.
 
 The same division in a high-level virtual machine (HLVM) explains how [one stored grammar can serve successive parses](AlgebraicEffectsIsAllYouNeed.md#the-cod-parser-as-an-application-of-the-parsing-hlvm). The grammar retains its rules. A combinator determines how several rules work together. A caller could install a different diagnostic reporter for each parse. Keeping the grammar alive gives us no reason to keep the first parse alive with it.
 
@@ -274,6 +299,6 @@ The same division in a high-level virtual machine (HLVM) explains how [one store
 
 The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly.
 
-The guarantee is narrow. Inlining the construction preserves the recipient. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices. Whether reviewers catch them faster remains an empirical question.
+The guarantee is narrow. Inlining the construction preserves the recipient. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices and which dependency errors the compiler catches.
 
 Who should get the mail in the first place? [Objects Are a Poor Man’s Closures](ObjectsAreAPoorMansClosures.md) asks why answering that question should require designing a batch at all.
