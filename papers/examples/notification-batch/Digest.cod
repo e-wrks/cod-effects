@@ -1,0 +1,15 @@
+"""Group unread messages by topic."""
+default {}
+import "./Policy.cod" Digest
+using "./Policy.cod" { Plan {..}, Pending, Reads }
+
+export knowhow Digest[Pending,Reads] {
+    export func plan(batch:const Pending in G, seen:const Reads in S) -> Plan
+        ∀[const owner G, const owner S] {
+        if (seen.first && seen.second) { return Skip:Plan }
+        if (seen.first) { return Second:Plan }
+        if (seen.second) { return First:Plan }
+        if (batch.first == batch.second) { return Together:Plan }
+        return Separate:Plan
+    }
+}

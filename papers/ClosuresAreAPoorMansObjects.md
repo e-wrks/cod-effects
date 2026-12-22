@@ -6,7 +6,7 @@
 
 **Control never escapes. State can.** When state escapes, represent it with objects the machine can track and use directly.
 
-Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two pending callbacks share one recipient binding. We try the same edit in CoD¹. Each iteration still constructs a callable object with its own recipient. Reproducing the bug requires an explicit shared object and a write that changes whom the first callback will reach. A second case, Zulip’s delayed notifications, shows why the recipient must sometimes be remembered while the decision to send must wait.
+Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two pending callbacks share one recipient binding. We try the same edit in CoD¹. Each iteration still constructs a callable object with its own recipient. Reproducing the bug requires an explicit shared object and a write that changes whom the first callback will reach. We then use Zulip’s delayed notifications to ask what the receiver should own. In our Python model the bound method also keeps the original queue. A CoD¹ model separates the batch rule from the choice of queue so a caller can preview the same saved actions.
 
 ## Can I inline this helper?
 
@@ -145,24 +145,135 @@ Zulip’s [queue worker](https://github.com/zulip/zulip/blob/main/zerver/worker/
 
 **Remember the user. Check again whether they have read the message.** A factory that trusted the `unread` flag it saved at registration would preserve the wrong answer for Lin just as faithfully as it preserved the right name for Jo. Even if each callback checked the flag again, two independent calls to `send` would still give Jo two emails.
 
-### Three decisions a maintainer can change independently
+### What else did the bound method save?
 
-Imagine implementing these requirements in a CoD¹ high-level virtual machine (HLVM) for notifications. The following division of responsibilities is our design proposal.
+A natural object-oriented design gives each user a batch and asks it to deliver itself. In [our Python model](examples/notification-batch/Batch.py), a worker prepares a zero-argument callback for each batch. This is a reconstruction of the design choice, independent of Zulip’s implementation. We use a list as the mail spool so we can inspect every submission.
 
-**Object-Oriented Programming (OOP) encapsulates state.** A pending notification keeps the user ID, message ID and due time. Where should the read flag live? The same message is read by Lin and unread by Jo. A record for the user–message pair can answer that question even after the worker has discarded the pending notification.
+```python
+class Worker:
+    # Fields omitted.
+    def schedule(self, recipient, messages, read):
+        batch = Batch(recipient, messages, read, self.queue, self.spool)
+        self.pending.append(batch.deliver)
 
-**Objects-Oriented Programming (OsOP) expresses joint behavior.** Which messages belong in one email? A selected [`knowhow` implementation](OsOP.md#the-extra-letter) can plan the batch using the pending notifications, current read records and messages. It drops Lin’s two entries and groups Jo’s by conversation. If the second message had arrived in a different topic, the same operation would produce two emails for Jo. If the product switches to one email per message, only the planning rule needs to change.
+    def run(self):
+        for callback in self.pending:
+            callback()
 
-**Capability-Oriented Programming (COP) connects that behavior to a particular run.** Suppose the worker can either preview or deliver the plan. An action’s [cap](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#capability-contracts-for-actions) bounds the effects it may require. The caller [installs](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#symbol-declarations-and-installations) a recorder or a mail service for the delivery request. Hold the plan fixed. A preview should record one envelope for Jo. A live run should submit that same envelope for delivery. Saving a live sender in every pending notice would let an old decision bypass the preview.
 
-The [commit replay](examples/CommitNotice.cod) isolates the first decision. Its `Mail` cap is empty and it writes to a log directly. A [separate CoD experiment](OsOP.md#what-survives-in-the-regular-compiler) shows that a stored action can observe a temporary installation and then the restored outer one. Neither experiment implements Zulip’s batching policy.
+class Batch:
+    # Fields omitted.
+    def deliver(self):
+        groups = {}
+        for message, topic in self.messages:
+            if message not in self.read:
+                groups.setdefault(topic, []).append(message)
+        for group in groups.values():
+            self.spool.append((self.queue, self.recipient, tuple(group)))
+```
 
-The same division explains how [one stored grammar can serve successive parses](AlgebraicEffectsIsAllYouNeed.md#the-cod-parser-as-an-application-of-the-parsing-hlvm). The grammar retains its rules. A combinator determines how several rules work together. A caller could install a different diagnostic reporter for each parse. Keeping the grammar alive gives us no reason to keep the first parse alive with it.
+This works. Each bound method remembers the right user’s batch. It can consult the current read set and see both messages together. Now consider two maintenance requests.
+
+**“Send a separate email for each unread message.”** Change the grouping key from `topic` to `message`. The edit is small. Checking it through the public method requires running delivery and inspecting the spool. A team that wants to display the planned emails must either repeat the grouping rule or arrange for delivery to write somewhere harmless. A method that returned a plan would let both teams use the same rule.
+
+**“Preview the callbacks already waiting for commit.”** An operator wants to run the pending jobs on a preview worker. A maintainer uses `dataclasses.replace` to copy the worker with the same jobs and a different queue.
+
+```python
+worker = Worker("live", spool)
+worker.schedule("Jo", messages, jo_read)
+worker.schedule("Lin", messages, lin_read)
+lin_read.update(["first", "second"])
+
+preview = replace(worker, queue="preview")
+preview.run()
+```
+
+The spool records **one live submission for Jo**. Why did the change to Lin’s read set take effect while the change of queue went unnoticed? `schedule` gave the batch a reference to the set that Lin updated. It also gave the batch the value of `self.queue` at scheduling time. The copied worker invokes the original bound methods. Its own queue field is never read by `run`.
+
+Scheduling the jobs again on a preview worker works. That requires reconstructing the original inputs. Temporarily changing the queue on every batch would affect other callers sharing those receivers until someone restored the fields.
+
+**Inlining the factory lost a binding we needed. Saving the method kept a binding we wanted to choose later.** Both calls look like `callback()`. To decide whether a preview is safe, a reviewer has to follow `run` back through `schedule` and into `Batch.deliver`.
+
+### Give the batch rule and the delivery request separate names
+
+Consider the same changes in a CoD¹ notification engine. The [executable model](examples/notification-batch/__main__.cod) fixes the batch size at two to make every outcome visible. In this example both messages are due in one channel.
+
+**Object-Oriented Programming (OOP) encapsulates state.** The pending pair keeps the recipient and the two topics. Each user has a separate read record. Lin can read both messages after the jobs have been prepared without changing Jo’s record.
+
+```cod
+export data Pending { recipient:String, first:Topic, second:Topic }
+export data Reads { first:bool, second:bool }
+```
+
+**Objects-Oriented Programming (OsOP) expresses joint behavior.** The [`Digest` contract](examples/notification-batch/Policy.cod) names an operation on a batch and a read record. A [separate module](examples/notification-batch/Digest.cod) supplies the selected implementation. A caller can ask `plan(jo, jo_reads)` what would go out before any queue has been chosen.
+
+```cod
+export knowhow Digest[Pending,Reads] {
+    export func plan(batch:const Pending in G, seen:const Reads in S) -> Plan
+        ∀[const owner G, const owner S] {
+        if (seen.first && seen.second) { return Skip:Plan }
+        if (seen.first) { return Second:Plan }
+        if (seen.second) { return First:Plan }
+        if (batch.first == batch.second) { return Together:Plan }
+        return Separate:Plan
+    }
+}
+```
+
+For the first request, remove the `Together` branch. The remaining branches still exclude read messages. When both messages are unread the planner returns `Separate`, which the delivery code already handles. We tried both one-line edits. Both gave Jo two emails. The difference is what a maintainer can check in isolation. The CoD¹ replay checks `plan` before installing a queue or submitting a single envelope.
+
+**Capability-Oriented Programming (COP) connects behavior to this invocation.** The job keeps the pending pair, the read record and the spool. The action takes zero arguments. Its [cap](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#capability-contracts-for-actions) makes the remaining queue requirement visible. The caller can prepare the action before choosing a queue.
+
+```cod
+cap Mail { val @queue:UInt64 }
+data Job[owner G] { ref batch:Pending, ref seen:Reads, ref spool:Spool }
+```
+
+```cod
+action for_jo:[-> UInt64] with Mail in store = make Job in store {
+    batch = jo; seen = jo_reads; spool = spool
+}
+```
+
+Only `enqueue` reads the destination, with `spool.queue <- Mail::@queue`. For the second request, the caller [installs](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#symbol-declarations-and-installations) the preview queue around the two calls. The same saved actions run again after the outer installation resumes.
+
+```cod
+effect Mail::@queue <- live;
+{{
+    effect Mail::@queue <- preview
+    val recorded <- for_jo()
+    val skipped <- for_lin()
+    assert recorded == 1 && skipped == 0
+}};
+val sent <- for_jo()
+val skipped <- for_lin()
+assert sent == 1 && skipped == 0
+```
+
+| Observation in the two replays | Preview queue | Live queue |
+| --- | --- | --- |
+| Python, run the saved callbacks on a preview worker | Empty | Jo, both messages together |
+| Python, schedule the jobs again on a preview worker | Jo, both messages together | Empty |
+| CoD¹, invoke the saved actions inside the preview scope | Jo, both messages together | Empty |
+| CoD¹, invoke those actions again after leaving the scope | Empty | Jo, both messages together |
+
+Each row counts only new submissions. The replays also put the messages in different topics and check that Jo gets two separate emails in order. Run [`Batch.py`](examples/notification-batch/Batch.py) with Python and [`__main__.cod`](examples/notification-batch/__main__.cod) with `cod-booter --run`. Both use in-memory spools. The CoD¹ replay prints `4` for one preview, one live submission and two separate submissions.
+
+An OO design can make the same separation. A worker that controls the call signature could use an injected planner and pass the queue explicitly.
+
+```python
+for envelope in planner.plan(batch, reads):
+    spool.submit(queue, envelope)
+```
+
+That is a good choice when the worker makes the call. Our commit queue already holds zero-argument callbacks. Binding `queue` into each callback when it is created brings back the preview problem. [OsOP](OsOP.md#the-extra-letter) lets a third module define the joint operation over existing types. COP lets the caller choose the destination around a whole invocation, including calls made several levels down. This works only if every submission on that path honors the installation.
+
+The same division in a high-level virtual machine (HLVM) explains how [one stored grammar can serve successive parses](AlgebraicEffectsIsAllYouNeed.md#the-cod-parser-as-an-application-of-the-parsing-hlvm). The grammar retains its rules. A combinator determines how several rules work together. A caller could install a different diagnostic reporter for each parse. Keeping the grammar alive gives us no reason to keep the first parse alive with it.
 
 ## Conclusion
 
 The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly.
 
-The guarantee is narrow. Inlining the construction preserves the recipient. As the Zulip example shows, deciding which facts to retain still requires knowing the rule for delivery. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices. Whether reviewers catch them faster remains an empirical question.
+The guarantee is narrow. Inlining the construction preserves the recipient. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices. Whether reviewers catch them faster remains an empirical question.
 
 Who should get the mail in the first place? [Objects Are a Poor Man’s Closures](ObjectsAreAPoorMansClosures.md) asks why answering that question should require designing a batch at all.

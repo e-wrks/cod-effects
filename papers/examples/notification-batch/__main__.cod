@@ -1,0 +1,116 @@
+default UInt64
+using symbol "std:io" @print
+using "./Policy.cod" { Plan {..}, Topic {..}, Pending, Reads }
+using "./Digest.cod" { Digest, plan }
+using "cod/operators" { Eq, (==) }
+
+region Store {}
+cap Mail { val @queue:UInt64 }
+
+# The spool records delivery requests in memory. It has no mail connection.
+data Spool {
+    count:UInt64, queue:UInt64, recipient:String, previous:Plan, contents:Plan
+}
+data Job[owner G] { ref batch:Pending, ref seen:Reads, ref spool:Spool }
+
+proc enqueue(spool:Spool in G, batch:const Pending in G, contents:Plan)
+    -> void ∀[const owner G] {
+    spool.count <-:+ 1
+    spool.queue <- Mail::@queue
+    spool.recipient = batch.recipient
+    spool.previous <- spool.contents
+    spool.contents <- contents
+    return
+}
+
+proc dispatch(batch:Pending in G, seen:Reads in G, spool:Spool in G)
+    -> UInt64 ∀[const owner G] {
+    val next <- plan(batch, seen)
+    if (next == (Skip:Plan)) { return 0 }
+    if (next == (Separate:Plan)) {
+        enqueue(spool, batch, First:Plan)
+        enqueue(spool, batch, Second:Plan)
+        return 2
+    }
+    enqueue(spool, batch, next)
+    return 1
+}
+
+proc (Job in G).(())() -> UInt64 ∀[const owner G] {
+    return dispatch(self.batch, self.seen, self.spool)
+}
+
+func same(a:const T in L, b:const T in R) -> bool ∀[T, Eq[T], const owner L, const owner R] {
+    return a == b
+}
+
+proc replay() -> void {
+    own region store:Store <- make region {}
+    ref jo = make Pending in store {
+        recipient = make String("Jo") in store
+        first <- Tools:Topic
+        second <- Tools:Topic
+    }
+    ref lin = make Pending in store {
+        recipient = make String("Lin") in store
+        first <- Tools:Topic
+        second <- Tools:Topic
+    }
+    ref jo_reads = make Reads in store { first <- false; second <- false }
+    ref lin_reads = make Reads in store { first <- false; second <- false }
+    ref spool = make Spool in store {
+        count <- 0
+        queue <- 0
+        recipient = make String("") in store
+        previous <- Skip:Plan
+        contents <- Skip:Plan
+    }
+
+    # Prepare both jobs before Lin reads anything or a queue is installed.
+    action for_jo:[-> UInt64] with Mail in store = make Job in store {
+        batch = jo; seen = jo_reads; spool = spool
+    }
+    action for_lin:[-> UInt64] with Mail in store = make Job in store {
+        batch = lin; seen = lin_reads; spool = spool
+    }
+    lin_reads.first <- true
+    lin_reads.second <- true
+
+    # Check the planning operation before either queue is available.
+    assert plan(jo, jo_reads) == (Together:Plan)
+    assert plan(lin, lin_reads) == (Skip:Plan)
+    assert spool.count == 0
+
+    val live <- 1
+    val preview <- 2
+    effect Mail::@queue <- live;
+    {{
+        effect Mail::@queue <- preview
+        val recorded <- for_jo()
+        val skipped <- for_lin()
+        assert recorded == 1 && skipped == 0
+        assert spool.count == 1 && spool.queue == preview
+        assert same(spool.recipient, "Jo") && spool.contents == (Together:Plan)
+    }};
+    val sent <- for_jo()
+    val skipped <- for_lin()
+    assert sent == 1 && skipped == 0
+    assert spool.count == 2 && spool.queue == live
+    assert same(spool.recipient, "Jo") && spool.contents == (Together:Plan)
+
+    # Same two messages with different topics. Check both envelopes in order.
+    jo.second <- Design:Topic
+    val split <- for_jo()
+    assert split == 2
+    assert spool.previous == (First:Plan) && spool.contents == (Second:Plan)
+    assert spool.count == 4 && spool.queue == live && same(spool.recipient, "Jo")
+
+    # With only one unread message, topic grouping makes no difference.
+    jo_reads.first <- true
+    assert plan(jo, jo_reads) == (Second:Plan)
+    jo_reads.first <- false
+    jo_reads.second <- true
+    assert plan(jo, jo_reads) == (First:Plan)
+    behave @print(spool.count)
+}
+replay();
