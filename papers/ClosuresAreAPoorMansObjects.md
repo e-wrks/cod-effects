@@ -6,7 +6,7 @@
 
 **Control never escapes. State can.** A closure earns its brevity when a reader can see at a glance what a callback does and what it keeps alive. An explicit object earns its extra code when it makes clear which state each callback keeps private, which state it shares and who can change it.
 
-Why, then, does CoD¹ rule out closure values altogether? A library can invoke a caller-supplied `here` body that still has direct access to the caller’s live variables. Work that survives the call must account for its state through ordinary ownership rules. We argue that keeping this boundary uniform is worth the extra code.
+Why, then, does CoD¹ rule out closure values altogether? A library can invoke a caller-supplied `here` body that still has direct access to the caller’s live variables. Work that survives the call must account for its state through ordinary ownership rules. In our example those rules let the runtime reclaim a batch of callbacks without tracing the objects they reference.
 
 In a reconstruction of a reported mail bug, inlining a two-line Python helper makes two callbacks share one recipient binding. The same edit in CoD¹ preserves their separate recipients. A second example based on Zulip’s delayed notifications shows why the delivery queue itself may need to be chosen later.
 
@@ -179,6 +179,20 @@ If capture has its own rules for copying, sharing or extending lifetimes, every 
 
 That is the scope of **Direct Lexical Access is all you need**. To let a library participate in a live call, supply a body. For work that survives that call, name the owner of the state and decide where the next call will deliver its result.
 
+### Who reclaims Lin’s cancelled notice?
+
+In the factory version, `rollback_last` replaces the second action with a no-op. Lin’s notice will never run. Jo’s notice still needs the shared delivery log. **Must the runtime now walk the graph to discover what it can free?**
+
+The [replay](examples/CommitNotice.cod) can wait until the batch ends. The observer uses `count` directly while `replay` is live. It leaves no captured cell for a collector to reclaim. The notices, their recipient selections and the log all live in the region `store` owned by `replay`. Once the caller finishes checking the deliveries, it can release the entire region. Even [cycles inside a region](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Regions.md#graph-edges-and-backing-movement) need no special treatment at that boundary.
+
+We inspected the LLVM IR emitted for `CommitNotice.cod`. The six calls to `replay` share a procedure with one region acquisition site and one release site in its cleanup. The [runtime](https://github.com/e-wrks/cod-seed/blob/bbf9217ed225ca9b703a01ad6add161e3823f3e1/booter/shared/runtime/cod_lang_runtime.c#L1184-L1188) calls a [storage release routine](https://github.com/e-wrks/cod-seed/blob/bbf9217ed225ca9b703a01ad6add161e3823f3e1/booter/shared/include/cod_region_storage.h#L66-L80) without following the notices’ references to the log.
+
+This is how the closure decision supports **GC-free execution**. Direct lexical access cannot silently extend a local variable’s lifetime. A saved action must identify state with an adequate lifetime. Regional ownership then gives the runtime a point at which to reclaim the whole graph. A language can also reconcile closures with ownership, as [Rust’s capture modes](https://doc.rust-lang.org/reference/types/closure.html#capture-modes) illustrate.
+
+Tracing consumes CPU time even when it runs alongside application code. A mostly concurrent collector such as [G1](https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html) also stops application threads for some work. Running without a collector eliminates both the tracing work and the pauses it would impose.
+
+The trade-off is visible in the rollback. Lin’s unused notice can occupy space until the batch ends. Allocation and cleanup still take time. Giving every transaction in a long-running service the same region would forfeit the advantage of [reclaiming each batch on completion](https://github.com/e-wrks/cod-mem-mgmt/blob/main/papers/CoarseGrainedOwnership.md#start-with-the-events-that-end-a-lifetime).
+
 ## Where OOP, OsOP and COP meet
 
 Should we fix every delayed callback by saving everything it can see? Consider a notification that should **disappear** while it waits.
@@ -343,7 +357,7 @@ The same division in a high-level virtual machine (HLVM) explains how [one store
 
 ## Conclusion
 
-The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly. Choosing a single model for retained state costs the author a receiver declaration. It lets a reader apply the same ownership rules to every such receiver.
+The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly. The extra receiver declaration gives the reader an ownership boundary to inspect. In this batch the runtime can reclaim all the notices together without a tracing collector. That removes GC pauses from this path without promising a bound on cleanup time.
 
 The guarantee is narrow. Inlining the construction preserves the recipient. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices and which dependency errors the compiler catches.
 
