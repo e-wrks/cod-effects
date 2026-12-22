@@ -7,14 +7,14 @@ using "pcl" {
 using symbol "std:io" @print
 
 proc first(ref run:ParseSession in P, text:const SourceBytes in S,
-    issue:Diagnostic in P) -> void where [owner P, const owner S] {
+    issue:Diagnostic in P) -> void ∀[owner P, const owner S] {
     assert run.state.offset == 0:UInt64
     if (!expect_chunk(run, text, issue, "ab")) return;
     continue_with(() => {{ expect_chunk(run, text, issue, "!"):void }}, run, issue):void
 }
 
 proc middle(ref run:ParseSession in P, text:const SourceBytes in S,
-    issue:Diagnostic in P) -> void where [owner P, const owner S] {
+    issue:Diagnostic in P) -> void ∀[owner P, const owner S] {
     assert run.state.offset == 0:UInt64;
     expect_chunk(run, text, issue, "m"):void
 }
@@ -22,7 +22,7 @@ proc middle(ref run:ParseSession in P, text:const SourceBytes in S,
 enum Ending:UInt8 { Miss, Empty, Consume }
 
 proc last(ref run:ParseSession in P, text:const SourceBytes in S,
-    issue:Diagnostic in P, ending:Ending) -> void where [owner P, const owner S] {
+    issue:Diagnostic in P, ending:Ending) -> void ∀[owner P, const owner S] {
     assert run.state.offset == 0:UInt64
     if (ending == (Empty:Ending)) { succeed(run); return }
     assert expect_chunk(run, text, issue, "a")
@@ -31,7 +31,7 @@ proc last(ref run:ParseSession in P, text:const SourceBytes in S,
 }
 
 # Print the actual set as bytes. The driver checks it independently of order.
-proc report(issue:const Diagnostic in P) -> void where [const owner P] {
+proc report(issue:const Diagnostic in P) -> void ∀[const owner P] {
     ptr current:const ExpectedItem in P = issue.expected
     while (true) {
         case current of {

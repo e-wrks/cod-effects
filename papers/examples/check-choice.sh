@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Use the normal checked booter and a disposable copy of the private pcl.
+# Use the normal checked booter and a disposable copy of the bundled pcl.
 set -euo pipefail
 repo=$(realpath "${1:?supply a built cod-seed checkout}")
 booter=$(realpath "${2:-$repo/build/checked/bin/cod-booter}")

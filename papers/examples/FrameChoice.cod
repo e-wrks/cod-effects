@@ -1,0 +1,110 @@
+# The last arm deliberately accepts any line, including malformed frames.
+# Entries 101–104 identify the length, body, alias and raw readers.
+# Each line prints its delivered result or the untouched 41 and error offset.
+using "pcl" { Parsing, during, cut }
+using "pcl/Parsing.cod" { read_lines, token, byte_count, end_line }
+using "pcl/Rules.cod" { Alternative, Monad }
+using "monad" { (<|>), (>>=) }
+using "pcl" { Diagnostic, Expectation, ParseRun, ParseSession, SourceBytes, SourceLine, SourceLines, fresh_run, skip_line }
+using "std:text-storage" { utf8_byte, utf8_size }
+using symbol "std:io" @print;
+
+cap Trace extends Parsing { using @print }
+enum Place:UInt8 { Never, Prefix, Delimiter }
+data Length { place:Place }
+data Alias { place:Place }
+data Body {}
+data Raw {}
+const proc Length.(())() -> UInt64 {
+    behave @print(101)
+    token("frame a ")
+    if (self.place == (Prefix:Place)) { cut() }
+    token("[")
+    if (self.place == (Delimiter:Place)) { cut() }
+    val n <- byte_count(1, "length")
+    token("]")
+    return n
+}
+const proc Body.(())(n:UInt64) -> UInt64 {
+    behave @print(102)
+    token(":")
+    if (n == 1) { token("x") }
+    end_line()
+    return 1
+}
+const proc Alias.(())() -> UInt64 {
+    behave @print(103)
+    token("frame a =")
+    if (self.place != (Never:Place)) { cut() }
+    token(" old")
+    end_line()
+    return 2
+}
+const proc Raw.(())() -> UInt64 {
+    behave @print(104)
+    return 0
+}
+
+region Input { ref bytes:SourceBytes, ref lines:SourceLines }
+data Plan[owner G] { action read:[-> UInt64] with Trace in G }
+region Rules { ref plan:const Plan }
+proc prepare(place:Place) -> own region :Rules {
+    return make region g:Rules {
+        Trace::action count = make Length in g { place <- place }
+        Trace::action body = make Body in g {}
+        action frame = count >>= body
+        Trace::action alias = make Alias in g { place <- place }
+        Trace::action raw = make Raw in g {}
+        action rule = frame <|> alias <|> raw
+        plan = make Plan in g { read = rule }
+    }
+}
+
+proc step(plan:const Plan in G, source:const SourceBytes in S,
+    lines:const SourceLines in S, ref run:ParseSession in P)
+    -> void ∀[const owner G, const owner S, owner P] {
+    val id <- 41:UInt64
+    defer { behave @print(id) }
+    id <- plan.read()
+    if (id == 0) { skip_line(run, source, lines) };
+    (run.state.published <- run.state.published + 1):void
+}
+proc drive(plan:const Plan in G, source:const SourceBytes in S,
+    lines:const SourceLines in S, ref run:ParseSession in P, issue:Diagnostic in P)
+    -> void ∀[const owner G, const owner S, owner P] {
+    read_lines(() => {{
+        behave @print(issue.offset)
+        if (issue.offset == 40) { assert issue.expects_only(Token:Expectation, "x") }
+    }}, source, lines, run, issue) {{
+        step(plan, source, lines, run)
+    }}
+}
+# The input has four 13-byte lines, the last without LF.
+proc check(place:Place, text:const String in T) -> void ∀[const owner T] {
+    effect Parsing::@reject = () => { behave @print(998); return }
+    val size <- utf8_size(text)
+    assert size == 55
+    own region input:Input <- make region() {
+        bytes = make SourceBytes(size, 0:UInt8)
+        lines = make SourceLines(4, make SourceLine { first <- 0; past <- 0 })
+    }
+    for (i in 0:UInt64 .. size) { (input.bytes[i] <- utf8_byte(text, i)):void }
+    for (i in 0:UInt64 .. 4:UInt64) {{
+        val start <- i * 14;
+        (input.lines[i] <- make SourceLine { first <- start; past <- start + 13 }):void
+    }}
+    own region parse:ParseRun <- fresh_run(64)
+    own region grammar:Rules <- prepare(place)
+    during(input.bytes, input.lines, parse.session, parse.issue) {{
+        drive(grammar.plan, input.bytes, input.lines, parse.session, parse.issue)
+    }}
+    assert parse.session.state.offset == size
+    behave @print(parse.session.state.published)
+    behave @print(parse.session.state.registered)
+}
+proc compare(text:const String in T) -> void ∀[const owner T] {
+    check(Never:Place, text)
+    check(Prefix:Place, text)
+    check(Delimiter:Place, text)
+}
+compare("frame a [x]:x\nframe a = old\nframe a [1]:q\nframe a [1]:x");

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run from any directory with a built cod-seed checkout as the first argument.
-# Linux x86-64. Use the compatible build described in The Cost of Composable Parsing.
+# Linux x86-64. Use the build in ../ComposableParsing.md#baseline-measurement.
 # Both owner choices are already exercised by the original driver.
 set -euo pipefail
 repo=$(cd "${1:?give the path to a built cod-seed checkout}" && pwd)

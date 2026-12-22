@@ -1,0 +1,72 @@
+# Compare two whole tokens with their factored spelling on ac and ax.
+using "pcl" {
+    ParseRun, SourceBytes, SourceLines, SourceLine, Diagnostic, ExpectedItem,
+    Parsing, during, cut, fresh_run,
+}
+using "pcl/Parsing.cod" { token, offset, combine }
+using symbol "std:io" @print;
+
+region Input { ref text:SourceBytes, ref lines:SourceLines }
+enum Form:UInt8 { Whole, Split, Committed }
+
+proc words(form:Form) -> void {
+    if (form == (Whole:Form)) {
+        combine(() => {{ token("ac") }}) {{ token("ab") }}
+        return
+    }
+    token("a")
+    if (form == (Committed:Form)) { cut() }
+    combine(() => {{ token("c") }}) {{ token("b") }}
+}
+
+proc parse(form:Form, fallback:bool) -> bool {
+    effect Parsing::@reject = () => { return false }
+    if (fallback) {
+        combine(() => {{
+            assert offset() == 0
+            behave @print(900)
+        }}) {{ words(form) }}
+    } else { words(form) }
+    return true
+}
+
+proc report(issue:const Diagnostic in P) -> void ∀[const owner P] {
+    behave @print(issue.offset)
+    ptr next:const ExpectedItem in P = issue.expected
+    while (true) {
+        case next of {
+            null -> { return }
+            ref entry:const ExpectedItem in P -> {
+                behave @print(entry.bytes.size)
+                for (i in 0:UInt64 .. entry.bytes.size) {
+                    behave @print(entry.bytes[i]:UInt64)
+                };
+                (next = entry.next):void
+            }
+        }
+    }
+}
+
+proc trial(form:Form, last:UInt8, fallback:bool) -> void {
+    own region input:Input <- make region {
+        text = make SourceBytes(2, 97)
+        lines = make SourceLines(1, make SourceLine { first <- 0; past <- 2 })
+    }
+    input.text[1] <- last
+    own region p:ParseRun <- fresh_run(64)
+    during(input.text, input.lines, p.session, p.issue) {{
+        val accepted <- parse(form, fallback)
+        behave @print(if (accepted) { 1:UInt64 } else { 0:UInt64 })
+        behave @print(offset())
+        if (!accepted) { report(p.issue) }
+    }}
+    assert p.session.cuts == 0
+}
+proc compare(form:Form) -> void {
+    trial(form, 99, true)
+    trial(form, 120, false)
+    trial(form, 120, true)
+}
+compare(Whole:Form);
+compare(Split:Form);
+compare(Committed:Form);
