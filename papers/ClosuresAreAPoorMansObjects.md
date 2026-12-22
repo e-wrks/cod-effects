@@ -4,9 +4,11 @@
 
 ## Abstract
 
-**Control never escapes. State can.** When state escapes, represent it with objects the machine can track and use directly.
+**Control never escapes. State can.** A closure earns its brevity when a reader can see at a glance what a callback does and what it keeps alive. An explicit object earns its extra code when it makes clear which state each callback keeps private, which state it shares and who can change it.
 
-Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two pending callbacks share one recipient binding. We try the same edit in CoD¹. Each iteration still constructs a callable object with its own recipient. Reproducing the bug requires an explicit shared object and a write that changes whom the first callback will reach. We then use Zulip’s delayed notifications to ask what the receiver should own. In our Python model the bound method also keeps the original queue. A CoD¹ model separates the batch rule from the choice of queue so a caller can preview the same saved actions. We ask what it would mean for dependency injection to have zero overhead for both the machine and the maintainer.
+Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two callbacks share one recipient binding. In CoD¹ the same edit still constructs a separate recipient selection for each callback. To reproduce the bug we have to move that selection outside the loop and write to it on each iteration.
+
+What should the object keep? In a second example based on Zulip’s delayed notifications, a bound method retains the original delivery queue. Separating the batch rule from the choice of queue lets a caller preview the same saved actions. We ask what it would mean for dependency injection to have zero overhead for both the machine and the maintainer.
 
 ## Can I inline this helper?
 
@@ -46,9 +48,17 @@ The replay checks the cells directly. Assign `recipient = "Sam"` after the loop 
 
 The trap is that `lambda: send(recipient)` still looks like the place where a message is created. The call that gave each message its own state has disappeared. To see what that costs, a reviewer has to find which invocation owns the binding, what can still write it and which caller decides when it will be read. A compiler inlining the helper correctly would have to preserve the separate bindings.
 
+### When does a field earn its name?
+
+The original helper makes a good case for a closure. Its caller needs just one operation, sending the message later. The two parameters tell us exactly what that operation needs. Declaring a type, initializing its fields and writing a call method would take more code to say the same thing.
+
+Now review the loop. Both notices should use the same delivery log. Each must remember the name it was given. **Can registering the second callback redirect the first message?** If answering that question requires reconstructing which calls created which bindings, the short spelling has shifted work from the author to every reviewer. A field and the code that initializes it can put the answer next to the decision.
+
+Either representation can keep more state alive than intended. In the replay, `send` is `sent.append`. Keeping that bound method alive also keeps the whole list alive, whether a closure captures the method or an object stores it in a field. The reason to make the state explicit is to expose that choice for review. The spelling alone tells us little about allocation cost.
+
 ## Try the same edit in CoD¹
 
-Use the same two strings and the same timing. Register a zero-argument callback for each name, return from registration, then commit. Which name will the first callback read?
+CoD¹ makes this trade-off at the language level. Even the two-line helper pays the cost of spelling out the state that survives registration. What does a maintainer gain in return? Keep the same names and timing. Register both callbacks, return, then commit.
 
 ```cod
 const ref names:const array[String, UInt64] = ["Jo", "Lin"]
