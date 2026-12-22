@@ -8,7 +8,7 @@
 
 Why, then, does CoD¹ rule out closure values altogether? A library can invoke a caller-supplied `here` body that still has direct access to the caller’s live variables. Work that survives the call must account for its state through ordinary ownership rules. In our example those rules let the runtime reclaim a batch of callbacks without tracing the objects they reference.
 
-In a reconstruction of a reported mail bug, inlining a two-line Python helper makes two callbacks share one recipient binding. The same edit in CoD¹ preserves their separate recipients. A second example based on Zulip’s delayed notifications shows why the delivery queue itself may need to be chosen later.
+In a reconstruction of a reported mail bug, inlining a two-line Python helper makes two callbacks share one recipient binding. The same edit in CoD¹ preserves their separate recipients. In Rust, replacing a field read with an accessor changes how long a callback keeps an unrelated resource alive. Finally, Zulip’s delayed notifications show why the delivery queue itself may need to be chosen later.
 
 ## Can I inline this helper?
 
@@ -187,11 +187,54 @@ The [replay](examples/CommitNotice.cod) can wait until the batch ends. The obser
 
 We inspected the LLVM IR emitted for `CommitNotice.cod`. The six calls to `replay` share a procedure with one region acquisition site and one release site in its cleanup. The [runtime](https://github.com/e-wrks/cod-seed/blob/bbf9217ed225ca9b703a01ad6add161e3823f3e1/booter/shared/runtime/cod_lang_runtime.c#L1184-L1188) calls a [storage release routine](https://github.com/e-wrks/cod-seed/blob/bbf9217ed225ca9b703a01ad6add161e3823f3e1/booter/shared/include/cod_region_storage.h#L66-L80) without following the notices’ references to the log.
 
-This is how the closure decision supports **GC-free execution**. Direct lexical access cannot silently extend a local variable’s lifetime. A saved action must identify state with an adequate lifetime. Regional ownership then gives the runtime a point at which to reclaim the whole graph. A language can also reconcile closures with ownership, as [Rust’s capture modes](https://doc.rust-lang.org/reference/types/closure.html#capture-modes) illustrate.
+This is how the closure decision supports **GC-free execution**. Direct lexical access cannot silently extend a local variable’s lifetime. A saved action must identify state with an adequate lifetime. Regional ownership then gives the runtime a point at which to reclaim the whole graph.
 
 Tracing consumes CPU time even when it runs alongside application code. A mostly concurrent collector such as [G1](https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html) also stops application threads for some work. Running without a collector eliminates both the tracing work and the pauses it would impose.
 
 The trade-off is visible in the rollback. Lin’s unused notice can occupy space until the batch ends. Allocation and cleanup still take time. Giving every transaction in a long-running service the same region would forfeit the advantage of [reclaiming each batch on completion](https://github.com/e-wrks/cod-mem-mgmt/blob/main/papers/CoarseGrainedOwnership.md#start-with-the-events-that-end-a-lifetime).
+
+Reclamation also leaves open the question of **address space fragmentation**. Neither Rust’s ownership rules nor CoD¹’s regions guarantee a contiguous span for the next allocation. In [our companion paper’s fixed address window](https://github.com/e-wrks/cod-mem-mgmt/blob/main/papers/CoarseGrainedOwnership.md#how-1-gb-free-can-fail-a-10-mb-request), 125 free spans of 8 MB add up to 1 GB, yet a 10 MB virtual buffer cannot fit. Grouping allocations by lifetime lets the same allocator satisfy the request.
+
+### Why not adopt Rust’s closures?
+
+Rust offers a strong alternative. [Ownership](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) lets a closure take Jo’s name with it and release it without a garbage collector. Rust can even leave the rest of a draft behind. **Can a maintainer tell when it will do so?**
+
+Suppose preparing Jo’s message takes a temporary workspace, `draft.scratch`. Registration returns a callback to run at commit. We want to release the workspace as soon as registration returns. A maintainer encapsulates the field read in a method whose entire body is `&self.recipient`.
+
+```rust
+// Before
+let callback = move || send(&draft.recipient);
+// After
+let callback = move || send(draft.recipient());
+```
+
+Both say `move`. That tells us the closure [captures by value](https://doc.rust-lang.org/reference/types/closure.html#capture-modes). To tell **what moves**, we must read the body. In [Rust 2021 and later editions](https://doc.rust-lang.org/stable/edition-guide/rust-2021/disjoint-capture-in-closures.html), the first closure takes just the `String` field. The second needs a `Draft` to borrow as `&self` when the callback runs. Even though the method only reads the name, the closure now owns the whole draft.
+
+We compiled [the two versions](examples/notice_capture.rs) with Rust 1.85.1 in both the 2021 and 2024 editions. A destructor prints when the stand-in for the workspace is dropped. We then repeated the edit with an explicit `drop(draft.scratch)` just before returning the callback.
+
+| How registration releases the workspace | Field read | Accessor |
+| --- | --- | --- |
+| Leave it to scope exit | Release → commit → send to Jo | Commit → send to Jo → release |
+| Call `drop(draft.scratch)` | Release → commit → send to Jo | E0382, use of moved value |
+
+The diagnostic helps. It points straight to a conflict between two claims on the workspace. **The harder review is the one that compiles.** A test that checks who got the mail still passes. To spot the longer lifetime, the reviewer must reconsider which fields the closure owns even though the edit touched only the recipient.
+
+Rust gives the author a simple way to make the boundary explicit.
+
+```rust
+let recipient = draft.recipient;
+let callback = move || send(&recipient);
+```
+
+CoD¹ makes that separation a rule for saved work. The `Notice` operation sees the log and the selection through its receiver. Replacing a field read with a method call on the selection cannot bring a local draft from registration into that receiver. Keeping the draft would require a path to it through stored state. For a callback that only needs the draft during registration, `here` already gives direct access.
+
+The reviewer still has to check ownership. The extra declaration lets the reviewer start with the same list of fields before and after an edit to the callback body.
+
+### What costs time during a refactor?
+
+One edit can take several rounds of feedback. In [a study of people learning Rust](https://mhicks.me/papers/rust-challenges.pdf), participant P10 corrected a repeated type error across several methods, only to uncover borrowing errors in three places. Even automating a familiar refactoring requires reasoning about ownership. [Thy and colleagues’ Extract Method tool](https://andrecostea.github.io/pdf/rem-oopsla2023.pdf) infers how the extracted function should share its inputs and uses the compiler to check lifetimes. Neither study measures how much time a CoD¹ reviewer might save.
+
+Waiting for a rebuild is a separate cost. In the [2025 Rust compiler performance survey](https://blog.rust-lang.org/2025/09/10/rust-compiler-performance-survey-2025-results/), 55% of respondents reported waiting over ten seconds after an edit on the project that gave them the most build trouble. Attributing that wait to borrow checking would require a compiler profile. In [Beránek’s profiles of `ripgrep`](https://kobzol.github.io/rust/rustc/2024/03/15/rustc-what-takes-so-long.html), LLVM dominated a clean debug build and linking took a much larger share after a small edit.
 
 ## Where OOP, OsOP and COP meet
 
@@ -359,6 +402,6 @@ The same division in a high-level virtual machine (HLVM) explains how [one store
 
 The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly. The extra receiver declaration gives the reader an ownership boundary to inspect. In this batch the runtime can reclaim all the notices together without a tracing collector. That removes GC pauses from this path without promising a bound on cleanup time.
 
-The guarantee is narrow. Inlining the construction preserves the recipient. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices and which dependency errors the compiler catches.
+The guarantee is narrow. Inlining the construction preserves the recipient. The Rust example shows why a reader might also want to know which other resources survive registration even when delivery is correct. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices and which dependency errors the compiler catches.
 
 Who should get the mail in the first place? [Objects Are a Poor Man’s Closures](ObjectsAreAPoorMansClosures.md) asks why answering that question should require designing a batch at all.
