@@ -1,15 +1,11 @@
-"""Replay commit callbacks using SQLite. The only delivery target is a list.
+"""Compare two callbacks with two bindings against two sharing one binding.
 
-Run from the repository root with Python 3.13 and uv
+Run with Python 3.13 from the repository root
     uv run --with Django==5.2.20 python papers/examples/CommitNotice.py
 
-Without the outer block, each iteration commits before the next assignment.
-With it, the inner blocks are savepoints. Rolling back the second discards
-its callback while the first callback can still read the loop binding.
+SQLite controls commit timing. The only delivery target is a list.
 See https://docs.djangoproject.com/en/5.2/topics/db/transactions/#savepoints
 """
-
-from functools import partial
 
 import django
 from django.conf import settings
@@ -25,51 +21,49 @@ def make_callback(send, recipient):
     return lambda: send(recipient)
 
 
-def register(send, form, reject_last, rebind):
+def register(send, inline, reject_last=False, rebind=False):
+    callbacks = []
     for recipient in ("Jo", "Lin"):
         with transaction.atomic():
-            if form == "helper":
-                callback = make_callback(send, recipient)
-            elif form == "inline":
+            if inline:
                 callback = lambda: send(recipient)
-            elif form == "partial":
-                callback = partial(send, recipient)
             else:
-                raise ValueError(form)
+                callback = make_callback(send, recipient)
+            callbacks.append(callback)
             transaction.on_commit(callback)
             if reject_last and recipient == "Lin":
                 transaction.set_rollback(True)
     if rebind:
         recipient = "Sam"  # No callback is registered for Sam.
+    return callbacks
 
 
-def replay(form, *, batch=True, reject_last=False, rebind=False):
+def recipient_cell(callback):
+    index = callback.__code__.co_freevars.index("recipient")
+    return callback.__closure__[index]
+
+
+def replay(inline, *, batch=True, **options):
     sent = []
     if batch:
         with transaction.atomic():
-            register(sent.append, form, reject_last, rebind)
+            first, second = register(sent.append, inline, **options)
+            # Registration has returned. Both callbacks still exist.
             assert sent == []
+            assert first is not second
+            assert (recipient_cell(first) is recipient_cell(second)) == inline
     else:
-        register(sent.append, form, reject_last, rebind)
+        register(sent.append, inline, **options)
     return sent
 
 
-forms = ("helper", "inline", "partial")
-print("Recipients in column order", *forms)
+print("Recipients with helper / after inlining")
 for name, options, expected in [
-    ("commit each", {"batch": False}, (["Jo", "Lin"], ["Jo", "Lin"], ["Jo", "Lin"])),
-    ("commit batch", {}, (["Jo", "Lin"], ["Lin", "Lin"], ["Jo", "Lin"])),
-    ("roll back Lin", {"reject_last": True}, (["Jo"], ["Lin"], ["Jo"])),
-    ("rebind to Sam", {"rebind": True}, (["Jo", "Lin"], ["Sam", "Sam"], ["Jo", "Lin"])),
+    ("commit each", {"batch": False}, (["Jo", "Lin"], ["Jo", "Lin"])),
+    ("commit batch", {}, (["Jo", "Lin"], ["Lin", "Lin"])),
+    ("roll back Lin", {"reject_last": True}, (["Jo"], ["Lin"])),
+    ("rebind to Sam", {"rebind": True}, (["Jo", "Lin"], ["Sam", "Sam"])),
 ]:
-    actual = tuple(replay(form, **options) for form in forms)
+    actual = replay(False, **options), replay(True, **options)
     print(name, *actual)
     assert actual == expected
-
-
-# Binding an object preserves its identity. A later edit is still observable.
-record = {"name": "Jo"}
-read_record = partial(dict.get, record, "name")
-read_name = partial(str, record["name"])
-record["name"] = "Lin"
-assert (read_record(), read_name()) == ("Lin", "Jo")

@@ -1,26 +1,49 @@
 # cod-booter --check-declarations papers/examples/CommitNotice.cod
 # cod-booter --run papers/examples/CommitNotice.cod
-# Check the recipient names in each preview, then print its count (2 and 1).
-# Passing batch.second twice to deliver should fail the first name check.
+# Each pair runs the factory and then the handwritten inline. Expect 2 2 1 1.
+# Removing both Notice constructions from prepare_inline and leaving only
+# current.name in their place should fail at the Batch initializer.
 default UInt64
 using "cod/operators" { Eq, (==) }
 using "string" StringBuilder
 using symbol "std:io" @print
 
+data Person { name:String }
 data Notice { recipient:String }
-region Batch { ref first:Notice, ref second:Notice }
+region Store {}
+data Batch { ref first:Notice, ref second:Notice }
 
-proc prepare() -> own region :Batch {
-    return make region g:Batch {
-        first = make Notice in g { recipient = make String("Jo") in g }
-        second = make Notice in g { recipient = make String("Lin") in g }
-    }
+func make_notice(person:const Person in G) -> ref Notice in G ∀[owner G] {
+    ref notice = make Notice in G { recipient = person.name }
+    return notice
 }
 
-proc deliver(here send(notice:const Notice in G) -> void, first:const Notice in G,
-    second:const Notice in G, keep_second:bool) -> void ∀[const owner G] {
-    send(first)
-    if (keep_second) { send(second) }
+func prepare(ref current:const Person in G, lin:const Person in G) -> ref Batch in G ∀[owner G] {
+    ref a = make_notice(current)
+    current = lin
+    ref b = make_notice(current)
+    ref batch = make Batch in G {
+        first = a
+        second = b
+    }
+    return batch
+}
+
+func prepare_inline(ref current:const Person in G, lin:const Person in G) -> ref Batch in G ∀[owner G] {
+    ref a = make Notice in G { recipient = current.name }
+    current = lin
+    ref b = make Notice in G { recipient = current.name }
+    ref batch = make Batch in G {
+        first = a
+        second = b
+    }
+    return batch
+}
+
+proc deliver(here send(notice:const Notice in G) -> void,
+    batch:const Batch in G, keep_second:bool) -> void ∀[const owner G] {
+    send(batch.first)
+    if (keep_second) { send(batch.second) }
 }
 
 proc append(preview:StringBuilder in P, notice:const Notice in G) -> void ∀[owner P, const owner G] {
@@ -33,10 +56,21 @@ func same(a:const T in A, b:const T in B) -> bool ∀[T, Eq[T], const owner A, c
 }
 
 proc replay(keep_second:bool, expected:const String in T) -> void ∀[const owner T] {
-    own region batch:Batch <- prepare()
+    own region store:Store <- make region {}
+    const ref jo = make Person in store { name = make String("Jo") in store }
+    const ref lin = make Person in store { name = make String("Lin") in store }
+    const ref batch = prepare(jo, lin)
+    show(batch, keep_second, expected)
+    const ref inlined = prepare_inline(jo, lin)
+    show(inlined, keep_second, expected)
+}
+
+proc show(batch:const Batch in G, keep_second:bool, expected:const String in T)
+    -> void ∀[const owner G, const owner T] {
+    assert batch.first is not batch.second
     const ref preview = make StringBuilder()
     val count <- 0
-    deliver(batch.first, batch.second, keep_second) (notice) => {{
+    deliver(batch, keep_second) (notice) => {{
         count <-:+ 1
         append(preview, notice)
     }}
