@@ -1,6 +1,6 @@
 # Callback lifetime, shared state and repeated operations
 
-These controls accompany [Closures Are a Poor Man’s Objects](../ClosuresAreAPoorMansObjects.md). The scroll experiment holds the supplier live and changes which state the callback reads. Here we can retire a supplier, change what survives it or vary the number of operations while keeping the result fixed. Run commands from the repository root unless indicated otherwise.
+These controls accompany [Closures Are a Poor Man’s Objects](../ClosuresAreAPoorMansObjects.md). These experiments vary the lifetime of a callback supplier, the identity of a saved object and the number of operations that produce the same result. Run commands from the repository root unless indicated otherwise.
 
 ## Which call has to stay alive?
 

@@ -2,14 +2,13 @@
 
 What does an operation keep from its construction, what does its caller supply, and what can another author add without changing it?
 
-1. [Closures Are a Poor Man’s Objects](papers/ClosuresAreAPoorMansObjects.md) asks why a scroll listener can keep reading an old render after the library has updated its handler. We replay a Bluesky web bug, compare two repairs and show which mistake a CoD¹ `here` callback rules out. [Where OOP, OsOP and COP meet](papers/ClosuresAreAPoorMansObjects.md#where-oop-osop-and-cop-meet)
+1. [Closures Are a Poor Man’s Objects](papers/ClosuresAreAPoorMansObjects.md) asks why inlining a two-line helper can send both messages to the last recipient. What can a reviewer learn from a `here` parameter about the state that survives a call? [Where OOP, OsOP and COP meet](papers/ClosuresAreAPoorMansObjects.md#where-oop-osop-and-cop-meet)
 2. [Effectful Lambda — The Ultimate Union of Values, Invaluables, and Effects](papers/EffectfulLambda.md) asks [why change presupposes identity](papers/EffectfulLambda.md#what-makes-an-entity-an-invaluable) and [what makes two identical requests end different games](papers/EffectfulLambda.md#one-operation-two-live-destinations). A CoD far return shows how a rule people agree on determines which caller receives the answer and what happens if cleanup fails.
 3. [The Marginal Cost of Composition](papers/MarginalCostOfComposition.md) derives how much routing code changes when operations and enclosing scopes evolve independently.
 4. [Algebraic Effects Is All You Need — Software Defined HLVMs](papers/AlgebraicEffectsIsAllYouNeed.md) asks when a prebuilt interpreter can run a new program supplied as a typed graph. A [fare experiment](papers/AlgebraicEffectsIsAllYouNeed.md#one-mutation-three-answers) shows which choices survive the builder.
 5. [Composable Parsing in CoD](papers/ComposableParsing.md) asks what the grammar author writes and what the parser must remember. A [misplaced cut](papers/ComposableParsing.md#when-should-retry-stop) hides a payload error. A [missing delimiter](papers/ComposableParsing.md#what-does-the-loop-cost) leaves one name reachable in a result region that still holds 12 MB.
 6. [OsOP & COP](papers/OsOP.md) reads [two lines of CoD](papers/OsOP.md#a-joint-venture-with-a-return-customer) twice. **Objects-Oriented Programming** asks who supplies the joint behavior of two readers. **Capability-Oriented Programming** asks what their result promises when a third reader arrives. The [paired experiment](papers/OsOP.md#when-the-right-type-makes-the-wrong-call) catches a wrong retry even when the result and cursor agree. [They have the authority. We have the `knowhow`.](papers/OsOP.md#will-the-real-cop-please-stand-up)
-
-**CoD² placeholder** · [Objects Are a Poor Man’s Closures](papers/ObjectsAreAPoorMansClosures.md) asks which implementation choices a domain author can leave to a verified translation.
+7. [Objects Are a Poor Man’s Closures](papers/ObjectsAreAPoorMansClosures.md) asks how a CoD² rule can refer both to everyone enrolled when a change is approved and to one particular person. Which decisions can the author leave to the execution engineer?
 
 ## Companion programs
 

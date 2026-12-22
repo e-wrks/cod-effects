@@ -1,0 +1,35 @@
+# cod-booter --check-declarations papers/examples/CommitNotice.cod
+# cod-booter --run papers/examples/CommitNotice.cod
+# Print the recipients and then the count. Expect 17 42 2 and 17 1.
+# Pass batch.second twice to deliver to observe 42 42 2 and 42 1.
+default UInt64
+using symbol "std:io" @print
+
+data Notice { recipient:UInt64 }
+region Batch { ref first:Notice, ref second:Notice }
+
+proc prepare(a:UInt64, b:UInt64) -> own region :Batch {
+    return make region g:Batch {
+        first = make Notice in g { recipient <- a }
+        second = make Notice in g { recipient <- b }
+    }
+}
+
+proc deliver(here send(id:UInt64) -> void, first:const Notice in G,
+    second:const Notice in G, keep_second:bool) -> void ∀[const owner G] {
+    send(first.recipient)
+    if (keep_second) { send(second.recipient) }
+}
+
+proc replay(keep_second:bool) -> void {
+    own region batch:Batch <- prepare(17, 42)
+    val count <- 0
+    deliver(batch.first, batch.second, keep_second) (id) => {{
+        count <-:+ 1
+        behave @print(id)
+    }}
+    behave @print(count)
+}
+
+replay(true);
+replay(false);
