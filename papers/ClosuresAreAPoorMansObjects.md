@@ -86,7 +86,7 @@ Now move the factory body into the loop.
 
 ```cod
 for (recipient in ["Jo", "Lin"]) {{
-    ref target = make Selection in G { recipient = make String(recipient:String) in G }
+    ref target = make Selection in G { recipient = make String(recipient) in G }
     action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
     on_commit(tx, callback)
 }}
@@ -100,7 +100,7 @@ Keep the same receiver type. Allocate a single `Selection` called `current` befo
 
 ```cod
 for (recipient in ["Jo", "Lin"]) {{
-    current.recipient = make String(recipient:String) in G
+    current.recipient = make String(recipient) in G
     action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = current }
     on_commit(tx, callback)
 }}
@@ -116,8 +116,6 @@ On the second iteration, the assignment to `current.recipient` overwrites the na
 | CoD¹, roll back Lin’s registration | Jo | Jo | Lin |
 
 In the last row the transaction discards the second callback. **The first callback alone sends to Lin** in the shared version. Removing a pending call cannot undo the earlier write to the selection.
-
-The two copies made directly from the loop binding include a `:String` assertion for the [first-stage booter](https://github.com/e-wrks/cod-seed/tree/c1bfaac6ebe616201720db974cf935591de2d2a6). Omitting it gives the same results with `--run`, but `--check-declarations` then reports “expected a text operand”.
 
 The [Python replay](examples/CommitNotice.py) uses Django and SQLite. The [CoD¹ replay](examples/CommitNotice.cod) models a two-entry commit queue and a rollback of the last registration. It checks that the log is empty before commit, checks the name and count after each delivery, then verifies that a second commit sends nothing. Neither replay sends real mail.
 
@@ -179,7 +177,7 @@ In the factory version, `rollback_last` replaces the second action with a no-op.
 
 The [replay](examples/CommitNotice.cod) can wait until the batch ends. The observer uses `count` directly while `replay` is live. It leaves no captured cell for a collector to reclaim. The notices, their recipient selections and the log all live in the region `store` owned by `replay`. Once the caller finishes checking the deliveries, it can release the entire region. Even [cycles inside a region](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Regions.md#graph-edges-and-backing-movement) need no special treatment at that boundary.
 
-We ran `CommitNotice.cod` with the same booter and inspected the generated LLVM IR. The six calls to `replay` share a procedure with one region acquisition site and one release site in its cleanup. The [runtime](https://github.com/e-wrks/cod-seed/blob/c1bfaac6ebe616201720db974cf935591de2d2a6/booter/shared/runtime/cod_lang_runtime.c#L1184-L1188) calls a [storage release routine](https://github.com/e-wrks/cod-seed/blob/c1bfaac6ebe616201720db974cf935591de2d2a6/booter/shared/include/cod_region_storage.h#L66-L80) without following the notices’ references to the log.
+We checked and ran `CommitNotice.cod` with the [first-stage CoD booter](https://github.com/e-wrks/cod-seed/tree/dcaf2db8ed9670c0ca8b8ebf3499e40648f7dfc6) and inspected the generated LLVM IR. The six calls to `replay` share a procedure with one region acquisition site and one release site in its cleanup. The [runtime](https://github.com/e-wrks/cod-seed/blob/dcaf2db8ed9670c0ca8b8ebf3499e40648f7dfc6/booter/shared/runtime/cod_lang_runtime.c#L1184-L1188) calls a [storage release routine](https://github.com/e-wrks/cod-seed/blob/dcaf2db8ed9670c0ca8b8ebf3499e40648f7dfc6/booter/shared/include/cod_region_storage.h#L66-L80) without following the notices’ references to the log.
 
 This is how the closure decision supports **GC-free execution**. Direct lexical access cannot silently extend a local variable’s lifetime. A saved action must identify state with an adequate lifetime. Regional ownership then gives the runtime a point at which to reclaim the whole graph.
 
