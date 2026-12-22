@@ -1,10 +1,10 @@
 # Closures Are a Poor Man’s Objects
 
-**What a `here` callback can borrow and what a CoD¹ program must keep**
+**Direct Lexical Access is all you need**
 
 ## Abstract
 
-How can a library run a caller’s code against its local state, and what must change when the work outlives the caller? CoD¹ permits synchronous forwarding of a `here` callback and excludes closure values. We show why the lifetime of the supplying invocation matters even when a forwarding call has already retired. For reusable work we separate three responsibilities. Objects encapsulate state, a joint operation defines how the participants work together, and the caller supplies the dynamic bindings their contract requires. In one experiment, doubling a stored amount and applying the same operation twice give identical answers. Observing the calls distinguishes the two programs. We argue that a CoD¹ implementation should expose these decisions independently.
+Can a library run a caller’s code against the caller’s local state without a closure value? For a synchronous `here` callback in CoD¹, direct lexical access suffices while the supplying invocation and the owners it borrows from remain live. We show that a forwarding call can retire before the callback runs. When work must outlive the supplier, its retained state needs an explicit owner. This separates three responsibilities. Objects encapsulate state, a joint operation defines how the participants work together, and the caller supplies the dynamic bindings their contract requires. In one experiment, doubling a stored amount and applying the same operation twice give identical answers. Observing the calls distinguishes the two programs. We argue that a CoD¹ implementation should expose these decisions independently.
 
 ## Which call has to stay alive?
 
