@@ -8,18 +8,26 @@ using "cod/operators" { Eq, (==) }
 
 enum Registration:UInt8 { Factory, Inline, Shared }
 region Store {}
-data Person { name:String, received:UInt64 }
 cap Mail {}
-data Notice[owner G] { ref target:Person }
 
-# An inbox counter stands in for delivery. No external mail is sent.
-proc send(person:Person in G) -> UInt64 ∀[const owner G] {
-    person.received <-:+ 1
+# Like Python's sent.append, this records names without sending real mail.
+# The observer checks each name before the next delivery overwrites it.
+data Deliveries { last:String, count:UInt64 }
+data Selection { recipient:String }
+data Notice[owner G] { ref log:Deliveries, ref selection:Selection }
+
+proc send(log:Deliveries in G, recipient:const String in G) -> UInt64 ∀[const owner G] {
+    log.last = recipient
+    log.count <-:+ 1
     return 1
 }
 
+proc send_current(log:Deliveries in G, current:Selection in G) -> UInt64 ∀[const owner G] {
+    return send(log, current.recipient)
+}
+
 proc (Notice in G).(())() -> UInt64 ∀[const owner G] {
-    return send(self.target)
+    return send_current(self.log, self.selection)
 }
 
 # Only entries up to size are pending. The stateless placeholder never runs.
@@ -41,62 +49,34 @@ proc on_commit(tx:Transaction in G, action cb:[-> UInt64] with Mail in G) -> voi
     return
 }
 
-proc make_callback(person:Person in G) -> action[-> UInt64] with Mail in G ∀[owner G] {
-    action callback:[-> UInt64] with Mail in G = make Notice in G { target = person }
+proc make_callback(log:Deliveries in G, recipient:const String in S)
+    -> action[-> UInt64] with Mail in G ∀[owner G, const owner S] {
+    ref target = make Selection in G { recipient = make String(recipient) in G }
+    action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
     return callback
 }
 
-# Map the literal names to the two inboxes in the transaction's region.
-data Directory { ref jo:Person, ref lin:Person }
-
-func same(a:const T in L, b:const T in R) -> bool ∀[T, Eq[T], const owner L, const owner R] {
-    return a == b
-}
-
-func named(person:Person in G, name:const String in S) -> bool ∀[const owner G, const owner S] {
-    return same(name, person.name)
-}
-
-func lookup(book:Directory in G, name:const String in S)
-    -> ref Person in G ∀[const owner G, const owner S] {
-    if (named(book.jo, name)) { return book.jo }
-    assert named(book.lin, name)
-    return book.lin
-}
-
-# Each iteration rebinds the same reference before either registration path.
-proc register(tx:Transaction in G, ref recipient:Person in G, book:Directory in G, inline:bool)
-    -> void ∀[owner G] {
-    const ref names = ["Jo", "Lin"]
-    for (i in 0 .. names.size) {
-        recipient = lookup(book, names[i:UInt32])
+proc register(tx:Transaction in G, log:Deliveries in G, inline:bool) -> void ∀[owner G] {
+    const ref names:const array[String, UInt64] = ["Jo", "Lin"]
+    for (i in 0 .. names.size) {{
+        const ref recipient:const String = names[i]
         if (inline) {{
-            action callback:[-> UInt64] with Mail in G = make Notice in G { target = recipient }
+            ref target = make Selection in G { recipient = make String(recipient) in G }
+            action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
             on_commit(tx, callback)
         }} else {
-            on_commit(tx, make_callback(recipient))
+            on_commit(tx, make_callback(log, recipient))
         }
-    }
+    }}
 }
 
-# The counterexample keeps a shared selection for lookup at commit.
-data Selection { ref recipient:Person }
-data Follow[owner G] { ref selection:Selection }
-proc send_current(current:Selection in G) -> UInt64 ∀[const owner G] {
-    return send(current.recipient)
-}
-proc (Follow in G).(())() -> UInt64 ∀[const owner G] {
-    return send_current(self.selection)
-}
-
-proc register_shared(tx:Transaction in G, ref recipient:Person in G, book:Directory in G)
-    -> void ∀[owner G] {
-    ref current = make Selection in G { recipient = recipient }
-    const ref names = ["Jo", "Lin"]
+# The caller supplies one selection shared by all the pending notices.
+proc register_shared(tx:Transaction in G, log:Deliveries in G, current:Selection in G) -> void ∀[owner G] {
+    const ref names:const array[String, UInt64] = ["Jo", "Lin"]
     for (i in 0 .. names.size) {{
-        recipient = lookup(book, names[i:UInt32])
-        current.recipient = recipient
-        action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
+        const ref recipient:const String = names[i]
+        current.recipient = make String(recipient) in G
+        action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = current }
         on_commit(tx, callback)
     }}
 }
@@ -125,32 +105,37 @@ proc rollback_last(tx:Transaction in G) -> void ∀[owner G] {
     return
 }
 
+func same(a:const T in L, b:const T in R) -> bool ∀[T, Eq[T], const owner L, const owner R] {
+    return a == b
+}
+
 proc replay(mode:Registration, reject_last:bool) -> void {
     own region store:Store <- make region {}
-    const ref jo = make Person in store { name = make String("Jo") in store; received <- 0 }
-    const ref lin = make Person in store { name = make String("Lin") in store; received <- 0 }
-    ref book = make Directory in store { jo = jo; lin = lin }
+    ref log = make Deliveries in store { last = make String("") in store; count <- 0 }
     action noop in store = empty
     ref tx = make Transaction in store { first = noop; second = noop; size <- 0 }
     val shared <- mode == (Shared:Registration)
-    if (shared) { register_shared(tx, jo, book) }
-    else { register(tx, jo, book, mode == (Inline:Registration)) }
+    if (shared) {{
+        ref current = make Selection in store { recipient = make String("") in store }
+        register_shared(tx, log, current)
+    }}
+    else { register(tx, log, mode == (Inline:Registration)) }
     assert tx.size == 2
-    assert jo.received == 0 && lin.received == 0
+    assert log.count == 0
     if (reject_last) { rollback_last(tx) }
-    # The observer runs after each delivery. Check both inboxes in order.
     val count <- 0
     val sent <- commit(() => {{
         count <-:+ 1
-        if (shared) { assert jo.received == 0 && lin.received == count }
-        else { assert jo.received == 1 && lin.received == count - 1 }
+        assert log.count == count
+        if (shared || count == 2) { assert same(log.last, "Lin") }
+        else { assert same(log.last, "Jo") }
     }}, tx)
     assert count == sent
     if (reject_last) { assert sent == 1 }
     else { assert sent == 2 }
     assert tx.size == 0
     val repeated <- commit(() => {{ (count <-:+ 1):void }}, tx)
-    assert repeated == 0 && count == sent
+    assert repeated == 0 && count == sent && log.count == sent
     behave @print(count)
 }
 

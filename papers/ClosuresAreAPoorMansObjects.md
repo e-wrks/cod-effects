@@ -48,71 +48,61 @@ The trap is that `lambda: send(recipient)` still looks like the place where a me
 
 ## Try the same edit in CoD¹
 
-Give both programs the same job. A loop visits Jo and Lin, registering one zero-argument callback per person. Registration returns before the transaction commits. When the callbacks finally run, what remains of the loop that created them?
-
-In [CommitNotice.cod](examples/CommitNotice.cod) a pending call is a [stateful owned callable](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#owned-callables). The receiver remembers whom to reach. Its `()` method sends to that person when the transaction invokes it. CoD¹ reserves the `functor` declaration for stateless receivers, so we declare this one with `data`.
+Use the same two strings and the same timing. Register a zero-argument callback for each name, return from registration, then commit. Which name will the first callback read?
 
 ```cod
-data Notice[owner G] { ref target:Person }
+const ref names:const array[String, UInt64] = ["Jo", "Lin"]
+for (i in 0 .. names.size) {{
+    const ref recipient:const String = names[i]
+    on_commit(tx, make_callback(log, recipient))
+}}
+```
 
-proc (Notice in G).(())() -> UInt64 ∀[const owner G] {
-    return send(self.target)
-}
+In [CommitNotice.cod](examples/CommitNotice.cod) each pending notice is a [stateful owned callable](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#owned-callables). Two callbacks should share the delivery log, but each should remember its own recipient. We can see both decisions in the factory.
 
-proc make_callback(person:Person in G) -> action[-> UInt64] with Mail in G ∀[owner G] {
-    action callback:[-> UInt64] with Mail in G = make Notice in G { target = person }
+```cod
+data Selection { recipient:String }
+data Notice[owner G] { ref log:Deliveries, ref selection:Selection }
+
+proc make_callback(log:Deliveries in G, recipient:const String in S)
+    -> action[-> UInt64] with Mail in G ∀[owner G, const owner S] {
+    ref target = make Selection in G { recipient = make String(recipient) in G }
+    action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
     return callback
 }
 ```
 
-The transaction and the callable objects live in the same region. `on_commit` stores a [typed action](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage) in the transaction. That field retains the receiver and the operation to invoke. The local name `callback` can expire.
+The factory takes the string directly. A [stored string](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/String.md#immutable-text) belongs to its containing object’s owner, so `make String(recipient) in G` copies the name into the transaction’s region. Each call creates a new `Selection` there. The [typed action](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#callable-selection-and-storage) stored by `on_commit` retains the notice and its `()` operation. At commit that operation sends the name in `selection.recipient` to the log.
 
-As in Python, the loop visits each name in order. Both iterations rebind the same `recipient` parameter. The address book maps each name to the person whose inbox we can check after commit.
-
-```cod
-const ref names = ["Jo", "Lin"]
-for (i in 0 .. names.size) {
-    recipient = lookup(book, names[i:UInt32])
-    on_commit(tx, make_callback(recipient))
-}
-```
-
-Now move the body of `make_callback` into the loop. The double braces give `callback` a local scope for each iteration.
+Now move the factory body into the loop.
 
 ```cod
-const ref names = ["Jo", "Lin"]
+const ref names:const array[String, UInt64] = ["Jo", "Lin"]
 for (i in 0 .. names.size) {{
-    recipient = lookup(book, names[i:UInt32])
-    action callback:[-> UInt64] with Mail in G = make Notice in G { target = recipient }
+    const ref recipient:const String = names[i]
+    ref target = make Selection in G { recipient = make String(recipient) in G }
+    action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = target }
     on_commit(tx, callback)
 }}
 ```
 
-**The factory call disappears. The construction stays inside the loop.** Each iteration creates a receiver in `G`. The first receiver’s `target` selects Jo. Rebinding `recipient` to Lin leaves that field alone. At commit, `tx.first()` and `tx.second()` each read their own receiver’s target. Neither call has a path back to the loop variable. [Reference binding](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Storage.md#reference-assignment-and-swap)
+**The factory call disappears. The construction stays inside the loop.** The double braces give each iteration a local binding for `recipient`. Neither notice can consult that binding after registration returns. The first selection still holds `"Jo"` when the second notice is prepared for `"Lin"`.
 
 ### What would it take to send both messages to Lin?
 
-Make the shared state an object. In the third version each callback has its own `Follow` receiver, and each receiver points to the **same** mutable `Selection`. At commit, `Follow` looks up `selection.recipient`.
+Keep the same receiver type. Allocate a single `Selection` called `current` before entering the loop. Give every notice a reference to it.
 
 ```cod
-data Selection { ref recipient:Person }
-data Follow[owner G] { ref selection:Selection }
-```
-
-Allocate the selection once, outside the loop. Each iteration now writes the recipient into that shared object.
-
-```cod
-ref current = make Selection in G { recipient = recipient }
-const ref names = ["Jo", "Lin"]
+const ref names:const array[String, UInt64] = ["Jo", "Lin"]
 for (i in 0 .. names.size) {{
-    recipient = lookup(book, names[i:UInt32])
-    current.recipient = recipient
-    action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
+    const ref recipient:const String = names[i]
+    current.recipient = make String(recipient) in G
+    action callback:[-> UInt64] with Mail in G = make Notice in G { log = log; selection = current }
     on_commit(tx, callback)
 }}
 ```
 
-On the second iteration, `current.recipient = recipient` writes to the object the first callback will consult. A reviewer can point to that line and ask, **“Why does preparing Lin’s mail change Jo’s?”** The corresponding write in Python looked like the ordinary advance of a loop variable.
+On the second iteration, the assignment to `current.recipient` overwrites the name the first callback will read. A reviewer can point to that line and ask, **“Why does preparing Lin’s mail change Jo’s?”** In Python the corresponding write looked like the ordinary advance of a loop variable.
 
 | Recipients observed at commit | Factory | Handwritten inline | Explicit shared selection |
 | --- | --- | --- | --- |
@@ -123,9 +113,9 @@ On the second iteration, `current.recipient = recipient` writes to the object th
 
 In the last row the transaction discards the second callback. **The first callback alone sends to Lin** in the shared version. Removing a pending call cannot undo the earlier write to the selection.
 
-The booter we tested accepts the array literal but cannot use it directly as a `for` source. We iterate a [range](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Iteration.md#range-and-slice-values) of indices instead. The array’s size is a `UInt64` and its [default index type](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Collections.md#indexed-storage-and-traversal) is `UInt32`.
+The booter we tested accepts the array literal but cannot use it directly as a `for` source. We iterate a [range](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Iteration.md#range-and-slice-values) of indices instead. We declare the array’s [index type](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/libraries/Collections.md#indexed-storage-and-traversal) as `UInt64` to match the type of `.size`.
 
-The [Python replay](examples/CommitNotice.py) uses Django and SQLite. The [CoD¹ replay](examples/CommitNotice.cod) models a two-entry commit queue and a rollback of the last registration. It checks both inboxes before commit and after each callback, then verifies that a second commit sends nothing. Each send increments the selected person’s inbox count and returns one. Neither replay sends real mail.
+The [Python replay](examples/CommitNotice.py) uses Django and SQLite. The [CoD¹ replay](examples/CommitNotice.cod) models a two-entry commit queue and a rollback of the last registration. It checks that the log is empty before commit, checks the name and count after each delivery, then verifies that a second commit sends nothing. Neither replay sends real mail.
 
 ## Which call has to stay alive?
 
@@ -137,7 +127,7 @@ val sent <- commit(() => {{ (count <-:+ 1):void }}, tx)
 assert count == sent
 ```
 
-The replay also checks the inboxes inside that observer. **`here` is CoD¹’s solution to this use of a closure.** The parameter `here observed() -> void` lets `commit` run the caller’s body after each delivery. The body has [direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access) to the same live `count` every time. The library cannot store it for the next transaction.
+The replay also checks each delivered name inside that observer. **`here` is CoD¹’s solution to this use of a closure.** The parameter `here observed() -> void` lets `commit` run the caller’s body after each delivery. The body has [direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access) to the same live `count` every time. The library cannot store it for the next transaction.
 
 A forwarding call can even retire first. The original supplying invocation, the slots and owners the body uses, and its control destinations must remain live. Keeping a slot alone cannot restore a departed caller’s return destination. The [forwarding experiment](examples/FareChecks.md#which-call-has-to-stay-alive) moves retirement up one call to show where this breaks.
 
@@ -151,11 +141,11 @@ A preview should select the same recipients as a live run without mailing anyone
 - **Objects-Oriented Programming (OsOP) expresses joint behavior.** Which notices should a batch deliver, and how often? A `knowhow` can name that operation. Its selected implementation can apply the commit decisions without making each notice understand transactions.
 - **Capability-Oriented Programming (COP) connects behavior to this invocation.** A cap bounds the effects an action may require. The caller installs a recorder for a preview and a mail service for a live run. The notices can stay the same.
 
-The replay uses an empty `Mail` cap and updates inboxes directly. Generalizing commit through a `knowhow` and installing alternate mail services are design possibilities. A [separate experiment](examples/FareChecks.md#three-ways-to-get-203) exercises composition and changes the active installation.
+The replay uses an empty `Mail` cap and records each delivery directly. Generalizing commit through a `knowhow` and installing alternate mail services are design possibilities. A [separate experiment](examples/FareChecks.md#three-ways-to-get-203) exercises composition and changes the active installation.
 
 ## Conclusion
 
-The Python helper gave each message its own recipient binding. CoD¹ puts that decision in `make Notice`. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires a different [object model](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly.
+The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly.
 
 The guarantee is narrow. Moving the construction into the loop preserves the recipient. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices. Whether reviewers catch them faster remains an empirical question.
 
