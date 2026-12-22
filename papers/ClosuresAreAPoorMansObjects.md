@@ -6,9 +6,9 @@
 
 **Control never escapes. State can.** A closure earns its brevity when a reader can see at a glance what a callback does and what it keeps alive. An explicit object earns its extra code when it makes clear which state each callback keeps private, which state it shares and who can change it.
 
-Can a maintainer tell that a two-line helper is acting as an object factory? In a reconstruction of a reported mail bug, moving a Python lambda into a loop makes two callbacks share one recipient binding. In CoD¹ the same edit still constructs a separate recipient selection for each callback. To reproduce the bug we have to move that selection outside the loop and write to it on each iteration.
+Why, then, does CoD¹ rule out closure values altogether? A library can invoke a caller-supplied `here` body that still has direct access to the caller’s live variables. Work that survives the call must account for its state through ordinary ownership rules. We argue that keeping this boundary uniform is worth the extra code.
 
-What should the object keep? In a second example based on Zulip’s delayed notifications, a bound method retains the original delivery queue. Separating the batch rule from the choice of queue lets a caller preview the same saved actions. We ask what it would mean for dependency injection to have zero overhead for both the machine and the maintainer.
+In a reconstruction of a reported mail bug, inlining a two-line Python helper makes two callbacks share one recipient binding. The same edit in CoD¹ preserves their separate recipients. A second example based on Zulip’s delayed notifications shows why the delivery queue itself may need to be chosen later.
 
 ## Can I inline this helper?
 
@@ -129,7 +129,7 @@ The [Python replay](examples/CommitNotice.py) uses Django and SQLite. The [CoD¹
 
 ## Which call has to stay alive?
 
-The commit queue needs two kinds of callback. A pending notice must survive the return from `register`. An observer that counts deliveries needs access to its caller’s local counter only while `commit` runs.
+The [same transaction](examples/CommitNotice.cod) has a second callback. The caller wants to count deliveries and needs the answer when `commit` returns. Only the library knows when to increment the counter.
 
 ```cod
 val count <- 0
@@ -137,11 +137,47 @@ val sent <- commit(() => {{ (count <-:+ 1):void }}, tx)
 assert count == sent
 ```
 
-The replay also checks each delivered name inside that observer. **`here` is CoD¹’s solution to this use of a closure.** The parameter `here observed() -> void` lets `commit` run the caller’s body after each delivery. The body has [direct lexical access](https://github.com/e-wrks/cod-lang/blob/v0.7.2/spec/Calls.md#direct-lexical-access) to the same live `count` every time. The library cannot store it for the next transaction.
+Requiring a counter object here would be a poor bargain. The caller already has the right variable in the right place. **All the library needs is permission to run the caller’s code while that variable is live.** That is the point of `here`.
 
-A forwarding call can even retire first. The original supplying invocation, the slots and owners the body uses, and its control destinations must remain live. Keeping a slot alone cannot restore a departed caller’s return destination. The [forwarding experiment](examples/FareChecks.md#which-call-has-to-stay-alive) moves retirement up one call to show where this breaks.
+### What direct lexical access buys the caller
 
-If the observer itself must run after its supplier returns, the interface must change. The reviewer can ask at that boundary who will own the count and where the answer should go.
+The parameter `here observed() -> void` lets `commit` invoke the supplied body after each delivery. The name `count` still denotes the local variable of the particular call to `replay` that supplied the body. The first visit changes it from zero to one. The second changes the same slot from one to two. A recursive call to `replay` would have its own slot.
+
+The [contract](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#direct-lexical-access) lets the library invoke the body repeatedly and forward it synchronously through a compatible `here` parameter. Reading the signature tells the caller that the library cannot keep the body for tomorrow. How often the library calls it still matters. The replay checks that separately.
+
+We tried to turn this observer into pending work. To match the queue’s zero-argument, `UInt64`-returning actions, we used this small variation in the transaction example.
+
+```cod
+proc probe(here cb() -> UInt64, tx:Transaction in G) -> void ∀[owner G] {
+    behave @print(cb())
+    return
+}
+```
+
+With `val amount <- 1` in `replay`, the call `probe(() => {{ return amount }}, tx)` printed one. Replacing `behave @print(cb())` with `tx.first = cb` failed declaration checking at the assignment. The two callbacks agree on their inputs and result. They make different promises about **when** the body can run.
+
+### Why keeping the variable alive would solve only half the problem
+
+A body can depend on a live destination for control as well as a live slot for data. In the [fare experiment](examples/FareChecks.md#which-call-has-to-stay-alive), `total` supplies a body, `relay` forwards it and `scan` offers fares of 80 and 95. The body adds each fare to `sum` and executes `return sum`.
+
+| Body supplied by `total` | Where the first `return sum` goes | Result of `total` |
+| --- | --- | --- |
+| `(fare) => {{ … }}` | Back to `scan`, which offers the second fare | 175 |
+| `(fare) => { … }` | Out of `total`, through the intervening cleanup | 80 |
+
+The relay can retire before either visit. The invocation of `total` that supplied the body must still be live. Suppose the scanner could save the single-brace body until after `total` had returned. Even with `sum` safely stored in a heap cell, **where would the answer go?** Double braces give the body its own return destination. They leave the lifetime of its access to `sum` unchanged.
+
+### Why not let the programmer choose?
+
+A language could keep `here` and also offer escaping closures with explicit capture lists and local returns. A programmer could save a private copy of each recipient and share the log safely. The mail bug alone cannot rule out that design.
+
+**The choice is optional for the author. It becomes compulsory reading for the maintainer.** Consider a change to background delivery. The old caller reads `count` as soon as `commit` returns. Even a perfectly safe shared counter could still read zero then. Someone must decide who owns the count, when it is final and how the caller learns that.
+
+Keeping `here` would already prevent the library from silently queuing this observer. What does [excluding closure values](https://github.com/e-wrks/cod-lang/blob/v0.7.3/design/ComprehendOnDemand.md#彻底排除闭包这一语言抽象) buy beyond that? It gives readers one set of ownership rules for the state a callback retains. Follow the saved action to its receiver, then follow ordinary fields and references to their owners. The same reasoning that explains why Jo and Lin have separate selections explains why they share a log.
+
+If capture has its own rules for copying, sharing or extending lifetimes, every library user may need to learn those rules alongside the object model. If a capture list means exactly what constructing a receiver means, its remaining advantage is concision. CoD¹ gives up that convenience so the same source forms identify retained state wherever it is created. An implementation may choose how to store a local variable. It [cannot extend its lifetime](https://github.com/e-wrks/cod-lang/blob/v0.7.3/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction) to make an otherwise invalid lexical access legal.
+
+That is the scope of **Direct Lexical Access is all you need**. To let a library participate in a live call, supply a body. For work that survives that call, name the owner of the state and decide where the next call will deliver its result.
 
 ## Where OOP, OsOP and COP meet
 
@@ -307,7 +343,7 @@ The same division in a high-level virtual machine (HLVM) explains how [one store
 
 ## Conclusion
 
-The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly.
+The Python helper gave each message its own recipient binding. In CoD¹ the placement of `make Selection` makes that decision visible. A maintainer can remove the helper without first recognizing its role as a factory. Reproducing the shared binding requires [explicit shared state](https://github.com/e-wrks/cod-lang/blob/main/design/CallableViewsAndCaptures.md#language-model-no-closure-abstraction), while `here` lets a caller share a live counter directly. Choosing a single model for retained state costs the author a receiver declaration. It lets a reader apply the same ownership rules to every such receiver.
 
 The guarantee is narrow. Inlining the construction preserves the recipient. In the notification example, the batch planner determines which messages still warrant delivery. The caller chooses where to send them when invoking the saved jobs. A programmer can still choose a shared selection or register the same receiver twice. The examples show where a reviewer can see those choices and which dependency errors the compiler catches.
 
