@@ -13,7 +13,7 @@ How much new source does an effect system require when operations and enclosing 
 
 > Run the candidate on the same exposure as the production detector. Record disagreements. Only the production detector may cause equipment to reject a part.
 
-The detector team knows the image rule. The deployment team owns the equipment and the shadow log. Both select the same nominal request from an inspection vocabulary. Give the detectors one acquired sample of 80 for part 42. A production threshold of 90 passes it. A candidate threshold of 70 requests rejection. With a recording adapter at each exit, the expected observations are **one acquisition, zero production reject commands, one shadow “would reject” entry**. The [developer exercise](../docs/ScopedEffectComposition.md#wire-production-and-shadow-to-one-acquisition) derives that trace. Removing the shadow installation alone leaves a compatible production handler and changes the trace to **1 / 1 / 0**. This is a small test of a large promise: type-correct wiring can still implement the wrong deployment.
+The detector team knows the image rule. The deployment team owns the equipment and the shadow log. Both select the `@reject_route` procedure family from an inspection vocabulary. Give the detectors one acquired sample of 80 for part 42. A production threshold of 90 passes it. A candidate threshold of 70 requests rejection. With one counter per destination, the [replay](examples/scoped-inspection/__main__.cod) recorded **one acquisition, zero production reject commands, one shadow “would reject” entry**. The [developer exercise](../docs/ScopedEffectComposition.md#wire-production-and-shadow-to-one-acquisition) reproduces that trace. Removing the shadow destination alone leaves a compatible production handler and changes the trace to **1 / 1 / 0**. The checker accepts both programs. Only one respects the production boundary.
 
 Two teams now make independent changes. One adds a neighbourhood detector that explains a finding and can request manual inspection. The other adds shadow execution to an existing pipeline. Sharing an acquired frame and its calibration lets each model read the same evidence. An extra lookup across a tile boundary must not spend another exposure. A physical retry *does* spend one. Sending a manual-inspection request from the shadow run to a real work-order system requires a product decision. Charge that decision to the composition. A scheme that makes every unrelated tile or camera helper forward the new request charges the feature for considerably more.
 
@@ -31,7 +31,7 @@ The [raster fixture](#run-the-same-detector-on-raw-pixels-and-on-a-filtered-imag
 
 ## Lexical identity, dynamic interpretation, static checking
 
-A dedicated vocabulary module can publish a typed procedure symbol before any implementation is installed. The detector can select that identity with `symbol from`. The integration can select or supply a method family and install it for an execution scope. Independently declaring a symbol with the same spelling and signature gives a different identity. [Shared identities](https://github.com/e-wrks/cod-lang/blob/main/design/ModuleWorlds.md#vocabulary-modules-establish-shared-identities) · [Selecting a procedure family](https://github.com/e-wrks/cod-lang/blob/main/design/ModuleWorlds.md#selecting-a-symbolic-procedure-family)
+A dedicated vocabulary module can publish a typed procedure symbol before any implementation is installed. The detector selects the published family with `using "./Vocabulary.cod" proc @reject_route`. A client that needs only the symbol identity can use `using symbol` as the application does for `@destination`. The integration can select or supply a method family and install it for an execution scope. Independently declaring a symbol with the same spelling and signature gives a different identity. [Shared identities](https://github.com/e-wrks/cod-lang/blob/main/design/ModuleWorlds.md#vocabulary-modules-establish-shared-identities) · [Selecting a procedure family](https://github.com/e-wrks/cod-lang/blob/main/design/ModuleWorlds.md#selecting-a-symbolic-procedure-family)
 
 For a **procedure symbol**, a bare `@op(x)` calls the lexically, statically selected family, with ordinary method dispatch inside it. A dynamic replacement for that symbol cannot intercept the bare call. Both `behave @op(x)` and `perform @op(x)` call the currently installed handler. `behave` uses the dynamic bindings effective at the call. `perform` replays the required bindings captured **at that installation**. The same source definition installed twice can capture different destinations. Restoring a binding on exit preserves writes already made through it. A captured reference still depends on its actual owner. The pre-2.0 checking contract uses the union of outstanding requirements in the selected family after local supply is accounted for. A missing required installation is grounds for rejection. The choice between two available, compatible business interpretations remains visible in the trace. [Call forms](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#lexical-selection-installation-and-invocation) · [Checking boundary](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#family-wide-effect-requirements-before-20) · [Audit trace](examples/ScopedTileAudit.md#contract-and-observations)
 
@@ -108,7 +108,7 @@ and routing controls.
 The Haskell leaf receives a `Ports m` record. The CoD leaf calls eight ordinary procedures.
 `charge p` and `charge()` both debit the currently selected balance by two. `samples p g`
 and `samples(g)` append the same gain reading to the currently selected sample journal.
-The CoD provider and runner use the storage identities. The business module selects
+The CoD provider and runner use the storage identities. The inspection body calls
 only the named operations.
 
 | Author's job | Haskell | CoD |
@@ -117,30 +117,35 @@ only the named operations.
 | Supply state and routing | Fill `Ports Stack` with actions on three `StateT` and five `WriterT` layers, or use eight labeled `effectful` handlers. | Define each procedure once. Bind three state cells and five journal destinations at application entry. |
 | Stage defects and samples | The grouped stack filters two writer outputs. The labeled row installs two child writers and forwards accepted batches. | Bind those two destinations to temporary copies. On acceptance, write the completed journals to the restored parent targets. |
 
-Here are two CoD operation definitions and the application's choice of scope order.
-`appended` computes the new contents of the bounded journal. The same `charge()` reaches the
-same balance in either order. The same `samples()` can reach a different destination.
+The [CoD replay](examples/TileReport.cod) uses eight independent [lexical record bindings](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#borrowing-a-lexical-record). Each `Cell` holds one writable `UInt64`. A journal encodes its single-digit entries in order, so appending 2 to 1 gives 12. Here are two of the eight operations and the caller’s choice of nesting.
 
 ```cod
-ref symbol @credit_cell:u64 in O where [owner O]
-ref symbol @samples_sink:u64 in O where [owner O]
+view Cell { val value:UInt64 }
+view symbol @credit_cell:Cell;
+view symbol @samples_sink:Cell;
 
-proc charge() { @credit_cell <- @credit_cell - 2u64 }
-proc samples(n:u64) { @samples_sink <- appended(@samples_sink, n) }
+proc charge() -> void {
+    @credit_cell.value <-:- 2
+    return
+}
 
-enum StageScope:u8 { PerAcquisition, PerTile }
+func appended(log:UInt64, n:UInt64) -> UInt64 { return 10 * log + n }
+proc samples(n:UInt64) -> void {
+    @samples_sink.value <- appended(@samples_sink.value, n)
+    return
+}
 
-proc tile(scope:StageScope, reject_through:u64, prefix:bool) -> bool {
-    if (prefix) {
-        defects(7u64)
-        samples(8u64)
+enum StageScope:UInt8 { PerAcquisition, PerTile }
+
+proc tile(scope:StageScope, k:UInt64) -> bool {
+    if (scope == (PerAcquisition:StageScope)) {
+        return retry_once() { stage() { inspect(k) } }
     }
-    return case scope : StageScope of {
-        PerAcquisition -> retry_once() { stage() { inspect(reject_through) } };
-        PerTile -> stage() { retry_once() { inspect(reject_through) } }
-    }
+    return stage() { retry_once() { inspect(k) } }
 }
 ```
+
+`stage` makes two local records initialized with the parent journals. It binds `@defects_sink` and `@samples_sink` to them while the body runs. On acceptance it copies both completed values back after the parent bindings have been restored. The debit in `charge` reaches the same credit cell in both orders. Moving `stage` changes which appends reach the public journals.
 
 In Haskell the application supplies `inspect` with a `Ports Stack` value. This is its
 entire adapter for the `mtl` stack. The five outer layers are `WriterT` and the three
@@ -193,20 +198,16 @@ run scope k prefix = runEight (tile scope k prefix)
 Take `k = 1` and start with public entries `[7]` and `[8]`. The first acquisition fails
 at gain `3`, the second passes at gain `4`. A stage per acquisition publishes `[7,2]`
 and `[8,4]`. A stage around the entire retry publishes `[7,1,2]` and `[8,3,4]`.
-The [application entries and state setup](examples/ComposedTileReport.md#application-end-in-cod-and-haskell)
-show all three calls. The [engineering checks](examples/ComposedTileReport.md#engineering-checks)
-exercise twelve inputs and two nested-stage controls in each assembly. Each checks the verdict,
-three final states and all five journals.
+The [CoD replay](examples/TileReport.cod) checks both orders at thresholds 0, 1 and 2 with and without those prefixes. Two more checks vary the outer verdict after an inner stage accepts. Each of the fourteen checks covers the verdict, three final states and five journals. The four printed numbers, `2 4 12 34`, encode the two unprefixed journal pairs at threshold 1.
 
-[CoD procedures, state and staging](examples/ComposedTileReport.md#cod) · [Haskell Ports and business rule](examples/ComposedTileReport.md#haskell-with-named-operations) · [Ports on the concrete transformer stack](examples/ComposedTileReport.md#wiring-ports-to-the-transformer-stack) · [Ports on the labeled effect row](examples/ComposedTileReport.md#wiring-ports-to-labeled-effectful-handlers)
+The [companion comparison](examples/ComposedTileReport.md#engineering-checks) gives the corresponding inputs for the [transformer stack](examples/ComposedTileReport.md#wiring-ports-to-the-transformer-stack) and [labeled effect row](examples/ComposedTileReport.md#wiring-ports-to-labeled-effectful-handlers). Its CoD sketches use individual reference symbols. The executable above borrows one lexical record per role so each journal can still be redirected independently.
 
 At the application boundary, count the CoD procedure definitions and state installations,
 and the Haskell record, its actions and the runners. Count a reusable definition once.
 A Haskell `Ports m` value also lets a caller substitute an arbitrary operation. This tile
-workload needs only to select state and scope. Runtime replacement of a method body and
-selection of its invocation context are exercised in the [audit control](examples/ScopedTileAudit.md).
+workload needs only to select state and scope. The [shadow control](../docs/ScopedEffectComposition.md#diagnose-an-unexpected-destination) varies the invocation context of a single installed method.
 A lift can select the wrong same-typed writer. So can binding `@samples_sink` to the
-wrong `u64` cell at entry. Both errors are visible in the named observations.
+wrong `Cell` at entry. Both errors are visible in the named observations.
 The [direct stack listings](examples/ComposedTileReport.md#haskell-with-mtl) expose how the
 ports are routed. The [interleaved layout](examples/ComposedTileReport.md#an-interleaved-stack-using-transformers-directly)
 places serial between the two staged writers. Its publication operation must preserve the
@@ -379,31 +380,26 @@ For the Boolean verdicts in this inspection the two scope bodies have the follow
 The enclosing caller supplies the business leaf and the initial bindings.
 
 ```cod
-proc with_gain(here body() -> bool, value:u64) -> bool {
+proc with_gain(here body() -> bool, value:UInt64) -> bool {
     effect @gain <- value
     return body()
 }
 
 proc publish_if_accepted(here body() -> bool) -> bool {
-    val draft <- @report
-    val accepted <- {{
+    view draft := journal(@report.entries)
+    val accepted <- false;
+    {{
         effect @report = draft
-        body()
-    }}
-    if (accepted) { @report <- draft }
+        accepted <- body()
+    }};
+    if (accepted) { @report.entries <- draft.entries }
     return accepted
 }
 ```
 
-Here `@gain` is a bits value symbol. `@report` is a writable reference symbol bound to an
-owned cell holding the fixture's bounded journal as bits. The draft copies the parent's
-current contents, so acceptance retains the prefix. Camera cells remain live and writable
-under both scopes. The caller can run `with_gain(7u64) { publish_if_accepted() { shot(false) } }`,
-then `publish_if_accepted() { shot(true) }` at restored gain 3. Here `shot` acquires if credit
-is available, appends (serial, gain) on acquisition and returns its supplied verdict, or
-returns false on exhaustion. These steps give the same camera, verdict and journal trace.
-The Haskell `publishIf` accepts a predicate on arbitrary results. This CoD excerpt covers
-the Boolean protocol used by the inspection. [Concrete CoD journal cells and scoped publication](examples/ComposedTileReport.md#cod)
+In [CameraReport.cod](examples/CameraReport.cod), `@gain` holds a bits value and `@report` borrows a writable journal. Starting with a copy of the parent’s entries preserves its prefix. Rejecting the draft leaves the camera debit intact. The first shot runs under `with_gain(7)`. The second sees the restored gain of 3.
+
+The replay encodes each pair as two digits. It prints `23` for rejection followed by acceptance, `1723` when both pass and `17` when only the first passes. Starting with one or zero credits and approving both attempts gives `17` or `0`. The Haskell `publishIf` admits a predicate on arbitrary results. These CoD procedures cover the Boolean protocol used by the inspection.
 
 CoD still needs three business providers, five operations including the two scopes, live
 storage, domain initializers and an application entry. The scoped bindings carry the other
@@ -468,7 +464,29 @@ with a short spelling supplies a witness, not the asymptotic argument.
 
 ### Counting the things authors must supply
 
-The [action library](https://github.com/e-wrks/cod-seed/blob/53bc42559a6080b0a913eafbac897a4085a90994/booter/library/monad/__modu__.cod) changes one count directly. An author adding a compatible camera or reporting action declares its invocation effects and supplies zero sequencing methods. Haskell’s three business transformers also derive their ordinary Monad instances. The comparison turns on the routing and scope code each approach still requires. With threshold 1, retry around staging publishes defect 2 with gain 4. Staging around retry publishes defects 1 and 2 with gains 3 and 4. The incoming effect union, two camera charges and final verdict agree. Hence that union cannot determine where an inspector wants publication to commit. Count each such policy wherever someone must write it before inferring an M + N bound. [Two publication scopes](#compose-the-inspection-retry-and-publication) · [Transformer definitions](examples/ThreeBusinessTransformers.hs)
+Which parts of a new detector must its author implement? In the [shadow inspection](examples/scoped-inspection/__main__.cod), the application builds one action before acquiring the frame. The [detector](examples/scoped-inspection/Detector.cod) defines the capability contract.
+
+```cod
+export cap Inspection extends Ordinary { export val @sample:UInt64, export val @threshold:UInt64 }
+```
+
+The application imports `using "monad" { Ordinary, Monad, (>>=) }` and prepares the two steps in a region.
+
+```cod
+own region g:Run <- make region {}
+Inspection::action meets = make AtLeast in g {}
+action detect = read_sample >>= meets
+```
+
+`read_sample` returns a `UInt64`. The continuation accepts that value and returns a Boolean. The [`Monad[M]` contract](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/Operations.cod) checks that the first result can be passed to the continuation’s formal. Both actions use the same cap and owner. The composed action keeps that cap and owner. Its `throwing` clause combines the checked exceptions of both steps. In this case neither action declares a checked exception.
+
+The [bundled implementation](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/__modu__.cod) constructs a receiver in `g` that runs the first action and passes its result to the second on invocation. `Inspection extends Ordinary` lets the caller [inherit that implementation](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#inheriting-knowhow-implementations-through-caps) with `Inspection` as the actual cap. Removing just the parent declaration left the symbols in place but made `>>=` fail selection. Removing the sample installation instead left the composition available and made the call to `check_shadow` fail the supply check.
+
+Count one cap declaration with its parent, the two action definitions, their construction and one use of `>>=`. The application supplies **zero new sequencing methods** for these compatible actions. The same saved action reads 80 twice, first against 90 and then against 70. The caller supplies the frame, thresholds and routing policy. Haskell’s three business transformers also derive their ordinary Monad instances. The comparison turns on the remaining routing and scope code.
+
+Why does the tile replay still define `retry_once`? Its synchronous `here` body runs a second time only when the first attempt returns false. The library’s [`either`](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/__modu__.cod) also short-circuits on success, but stores two actions in a shared owner. A [`here` body](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#direct-lexical-access) cannot be stored there. The separate `Alternative[M]` contract declares `<|>` and leaves the meaning of choice to an implementation for the selected cap.
+
+The [two publication orders](#compose-the-inspection-retry-and-publication) make the remaining policy decision observable. Their inspection bodies use the same eight bindings. At threshold 1 both orders charge twice and return acceptance, yet only the per-acquisition order discards the first defect. A sequencing implementation cannot decide the unit of publication. Count that policy where the caller chooses the nesting.
 
 Take M independently named operation interfaces and N independently written scope forms.
 Use the same required operations, supported programs, admissible owners, failure policy and
@@ -537,8 +555,9 @@ observations and the relevant rejections would go beyond a collection of passing
 
 ### Control experiment: selecting the environment of one installed method
 
-The [scoped audit and threshold programs](examples/ScopedTileAudit.md) isolate `perform`
-and `behave` on a single installed operation. An auditor installed at destination 1 runs
+In the [shadow replay](../docs/ScopedEffectComposition.md#diagnose-an-unexpected-destination), changing only `behave` to `perform` sent the candidate’s request to production. Both runs saw the same sample and made the same decision. They disagreed about which destination to use.
+
+The [scoped audit and threshold sketches](examples/ScopedTileAudit.md) extend the comparison to failure and restoration. An auditor installed at destination 1 runs
 under a caller at 9 and a tile at 2. The two choices record at 1 and 2 respectively, and
 the caller gets 9 back on return or checked failure. A short threshold variant isolates
 the same choice on a pure predicate. Their source counts describe just that protocol.
@@ -552,51 +571,24 @@ For a bits type `T`, `val symbol @x:T` explicitly declares a value symbol, and
 saves its predecessor and restores it on scope exit. The examples use the explicit form
 where the storage category matters. [Symbolic binding and restoration](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#scoped-bindings-versus-object-transfer)
 
-Consider a tile scope that binds only its tile identity. An inspection procedure directly
-calls an installed `@flag` operation with `behave`. Provided the required outer flag handler
-and its dependencies are available, the tile scope need not declare an adapter for that symbol.
-Conversely, adding a flag handler need not change old focus and pixel operations. The caller
-still has to install the intended interpretations. A missing required binding on a reachable
-path is an error. Two independently declared symbols with the same spelling and signature do
-not acquire a common identity by coincidence.
-
-The two authors can exercise this contract with the following CoD fragment. The image
-library already calls the named inspection entry under a selected tile. The inspection
-library adds the flag operation; the application installs its interpretation at their common
-caller. The tile procedure can retain its existing body. The new inspection path still
-has to pass the binding check.
+Consider a tile scope that binds only its tile identity. In [FocusedGrid.cod](examples/FocusedGrid.cod), the inspection team adds a report with a count, coordinates and a score. The application supplies that record with `effect @report = flags`. The image team’s `inspect_tile_cell` can keep its original body.
 
 ```cod
-val symbol @tile:u64
-symbol @flag:proc(row:u64, col:u64, score:i64) -> void
+proc inspect_cell() -> void {
+    val score <- north_contrast()
+    if (score >= 12) { flag(@row, @col, score) }
+    return
+}
 
-proc inspect_tile_cell(tile_id:u64) -> void {
+proc inspect_tile_cell(tile_id:UInt64) -> void {
     effect @tile <- tile_id
     inspect_cell()
 }
-
-proc inspect_cell() -> void {
-    val score <- north_contrast()
-    if (score >= 12i64) { behave @flag(@row, @col, score) }
-}
 ```
 
-Here `north_contrast` and the named coordinates are defined below. With the complete
-image and the middle focus, the flagger receives (1,1,15) once. A clipped tile that computes
-0 sends no flag. Observing an empty report alone cannot distinguish a wrong score from
-misrouted output. Check the score and the selected destination independently.
+`flag` writes through `@report`. The tile changes only `@tile`, so the write reaches the caller’s record. At the middle cell, the replay checks one flag at (1,1) with score 15 and the caller’s restored tile ID. At the physical northeast corner the score is zero and the count stays at one. Checking both the score and the destination distinguishes a missing flag from a misrouted one.
 
-For a provisional report, deliberately shadow the flag destination with storage held for the
-tile. Calls intended to follow that selection must use the effective destination. A
-`perform` on a handler whose snapshot includes the outer sink can write to the outer sink
-instead. That is a distinct implementation with a distinguishing trace. The authors of the
-flag vocabulary and tiling layer need an agreed publication protocol at this intersection.
-Thus a new symbol can pass an unrelated scope without a new declaration, even as the
-combination of flagging and tile rejection needs a policy. The claim would fail if unrelated
-scopes had to enumerate every new symbol, or if the only way to implement the policy were
-to edit every old inspection rule. [Installation and invocation](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#lexical-selection-installation-and-invocation)
-· [Call-path binding checks](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#call-path-binding-checks)
-· [Ownership of captured resources](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#regional-resource-capture-preserves-owners)
+Making the report provisional changes the problem. The tile needs its own destination and a rule for publishing it, as in [the staging experiment](#compose-the-inspection-retry-and-publication). Ordinary forwarding through an unrelated scope requires no such decision. That distinction is what the additive bound counts.
 
 <a id="a-focused-grid-gives-the-rules-a-reference-semantics"></a>
 
@@ -631,54 +623,50 @@ offers two such moves. Each helper rebinds one coordinate for the duration of th
 `here` callback. The rule author can then write the arithmetic directly.
 
 ```cod
-val symbol @row:u64
-val symbol @col:u64
-symbol @pixel:proc() -> i64
+val symbol @row:UInt64;
+val symbol @col:UInt64;
 
-proc at_east(here sample() -> i64) -> i64 {
+proc at_east(here sample() -> Int64) -> Int64 {
     effect @col <- east(@col)
     return sample()
 }
 
-proc at_north(here sample() -> i64) -> i64 {
+proc at_north(here sample() -> Int64) -> Int64 {
     effect @row <- north(@row)
     return sample()
 }
 
-proc east_sum(here sample() -> i64) -> i64 {
+proc east_sum(here sample() -> Int64) -> Int64 {
     return sample() + at_east(sample)
 }
 
-proc north_difference(here sample() -> i64) -> i64 {
+proc north_difference(here sample() -> Int64) -> Int64 {
     return sample() - at_north(sample)
 }
 ```
 
-The viewer selects the source in two ordinary procedures. The report's `inspect_cell` above
-calls the same `north_contrast` as the viewer.
+The [viewer](examples/FocusedGrid.cod) reads a fixed nine-element table at the current coordinates. The caller selects the raw or filtered sampler. The report’s `inspect_cell` calls the same `north_contrast` as the viewer.
 
 ```cod
-proc raw_contrast() -> i64 {
-    return north_difference() { behave @pixel() }
+proc pixel() -> Int64 {
+    const ref image:const array[Int64, UInt64] = [1, 2, 4, 3, 8, 13, 7, 11, 19]
+    return image[@row * 3 + @col]
 }
 
-proc north_contrast() -> i64 {
-    return north_difference() { east_sum() { behave @pixel() } }
+proc raw_contrast() -> Int64 {
+    return north_difference() { pixel() }
 }
 
-effect @row <- 1u64
-effect @col <- 1u64
-effect @pixel() -> i64 { return fixture_at(@row, @col) }
-
-val raw_score <- raw_contrast()
-val filtered_score <- north_contrast()
+proc north_contrast() -> Int64 {
+    return north_difference() { east_sum() { pixel() } }
+}
 ```
 
 For the detector's second sample, `at_north` invokes the body with the north row already
 selected. The eastward read in `east_sum` then reaches the northeast pixel, 4.
 Returning from both helpers leaves the viewer at (1,1). Forwarding `sample` preserves its
 lexical origin and lets it see the dynamic bindings at invocation. The image owner must stay
-live throughout. The application lends work to the pipeline for this call and can install
+live throughout. The application lends work to the pipeline for this call and can supply
 a different reader on the next inspection. [Synchronous calls and dynamic bindings](https://github.com/e-wrks/cod-lang/blob/main/design/CallableStorageAndHereAccess.md#an-effect-in-a-here-callback)
 · [Single-brace callback results](https://github.com/e-wrks/cod-lang/blob/main/design/CallableStorageAndHereAccess.md#single-brace-bodies-for-a-here-callable)
 · [Current and replayed bindings](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#captured-values-and-call-behavior)
@@ -742,14 +730,14 @@ intermediate array nor a class hierarchy. [C++ lambda captures](https://eel.is/c
 | Change in the inspection service | CoD | Haskell | C++20 |
 | --- | --- | --- | --- |
 | Review the detector's arithmetic | `sample() - at_north(sample)` reads like the local rule. Open `at_north` to see the scoped coordinate change. | `extract w - peeks north w` shows both reads on one named field. Learning `extract` and `peeks` buys that brevity. | `sample(p) - sample(north(p))` shows both positions on one line. Each rule carries `p`. |
-| Put the filter before the detector | Nest the two trailing bodies. `behave @pixel()` identifies the leaf and asks it to read at the active focus. | `northDifference (extend eastSum raw)` names both stages. The library supplies the adapter. | Name `sums` with a one-line lambda. The forwarded position is visible at the connection. |
+| Put the filter before the detector | Nest the two trailing bodies. `pixel()` reads the coordinates active at each call. | `northDifference (extend eastSum raw)` names both stages. The library supplies the adapter. | Name `sums` with a one-line lambda. The forwarded position is visible at the connection. |
 | Use a precomputed horizontal field | Supply `north_difference() { cached_sum() }`, where `cached_sum` reads at `@row, @col`. | Supply `northDifference (store cachedSum p)`. | Supply `north_difference(cached_sum, p)`. |
 
 For this two-stage detector, Haskell has the clearest expression for inserting another filter. The
 reader can follow the field through `extend` without inspecting a callback body. C++ has
 the most transparent account of *which coordinate* reaches the pixel reader. CoD keeps those
 coordinates out of both pieces of arithmetic, at the cost of following the nested bodies to
-the active pixel binding. If the team needs a filtered view it can return today and inspect
+the coordinate bindings. If the team needs a filtered view it can return today and inspect
 later, Haskell already has a value for it. The CoD `here` body shown here is synchronous.
 A CoD interface for a reusable, retained view would also have to express the backing owner's
 lifetime and what happens when the image is replaced. [Callable lifetime](https://github.com/e-wrks/cod-lang/blob/main/design/CallableStorageAndHereAccess.md#what-an-invocation-needs)
@@ -761,7 +749,7 @@ lifetime and what happens when the image is replaced. [Callable lifetime](https:
 
 | Change one condition | What the inspector sees | Consequence for the implementation |
 | --- | --- | --- |
-| Replay the pixel handler installed at (1,1) | Replacing `behave` with `perform` in the filtered entry reads 8 four times. The score becomes `16 − 16 = 0`. | The pixel reader must follow the focus at the time of each request. |
+| Reuse the centre value at every position | A sampler that always returns the original 8 ignores both coordinate changes. The score becomes `16 − 16 = 0`. | The pixel reader must follow the focus at the time of each request. |
 | Start a tile at the middle row | Clamping at the tile seam substitutes 8 and 13 for 2 and 4. The middle score becomes 0 and the flag disappears. | Read the northern border from the neighbouring tile of the same revision. If unavailable, report a fault or mark the result provisional under an explicit policy. |
 | Change the physical boundary rule | At the top right, clamping gives `(4 + 4) − (4 + 4) = 0`. Wrapping instead gives `(4 + 1) − (19 + 7) = −21`. | Apply the boundary rule at each move. At the right edge, clamped east followed by west need not return to the initial position. |
 | Write horizontal sums back into the source, right to left | In the middle row the eastern cell has already become 26, so the centre becomes 34. Its northern counterpart becomes 10. The reported score is 24. | Use a stable input revision for the pass. A read-only access path alone cannot prevent another admitted writer from changing the pixels. |
@@ -771,7 +759,7 @@ depends on the middle, east, north and northeast pixels. Change northeast from 4
 score falls to 14. Change only southwest from 7 to 999 and it stays 15. For a composite rule,
 take the union of the first stage's dependencies at each position the second stage samples.
 That gives the tile team a border to prefetch and the viewer an invalidation test. Checking
-that `@pixel` is installed answers a different question. Whether CoD should express such a
+that the coordinate bindings are available answers a different question. Whether CoD should express such a
 footprint in a library contract or infer it remains open. [Ypnos and structured grids](https://www.cs.kent.ac.uk/people/staff/dao7/publ/ypnos1.html)
 · [Petricek, Orchard and Mycroft, *Coeffects*](https://tomasp.net/academic/papers/structural/)
 
@@ -813,11 +801,31 @@ the two numerical implementations.
 
 The first application study should freeze the detector interface, then give one author the neighbourhood rule and another the shadow deployment. Combine their changes in both orders. For each role, record initial setup, incremental edits, provider installations, policy decisions, generated inputs and the old modules opened to understand the change. Run the same release sequence with explicit capabilities and a labeled-effect implementation; for the audit boundary also compare typed join point interfaces. An ordinary detector may cost the same in each. Give a reader the public interfaces and wiring, ask for the three expected counts, and time a correct diagnosis of a deliberately misrouted request. Report prediction errors and rework separately from source counts.
 
-The shadow observations in this draft are derived for the stated fixture. Comparable implementations, participant measurements and a full evaluation of aspect coverage belong to the next revision. The conditional routing bound and the pure Store derivation below establish narrower properties that those experiments can use as controls.
+### Reproduce the CoD observations
+
+We used the [first-stage booter and bundled library at `15a9f90`](https://github.com/e-wrks/cod-seed/tree/15a9f90fd76fe786defb412e57ba613247195e4f) together. With that `cod-booter` on the path, run these commands from the repository root.
+
+```sh
+for entry in papers/examples/scoped-inspection/__main__.cod \
+             papers/examples/TileReport.cod papers/examples/CameraReport.cod \
+             papers/examples/FocusedGrid.cod
+do
+    cod-booter --check-declarations "$entry" && cod-booter --run "$entry" || exit 1
+done
+```
+
+| Entry | Printed values in order | What the assertions check |
+| --- | --- | --- |
+| [Shadow inspection](examples/scoped-inspection/__main__.cod) | `1 0 1` | A single exposure, the two destinations and restoration after shadow execution |
+| [Tile report](examples/TileReport.cod) | `2 4 12 34` | The two publication orders, existing journal prefixes and nested stages |
+| [Camera report](examples/CameraReport.cod) | `23 1723 17 17 0` | Gain restoration, selective publication and exhaustion of exposure credits |
+| [Focused grid](examples/FocusedGrid.cod) | `6 15` | The two scores, the flag location, focus restoration and clamping at the corner |
+
+The [guide](../docs/ScopedEffectComposition.md#diagnose-an-unexpected-destination) gives the independent changes that expose a wrong route or a missing dependency. These programs check specific observations. The source bound relies on the assumptions above. A comparison of maintenance effort still requires participant measurements.
 
 ## Conclusion
 
-Transparent scopes can be crossed by a common lookup and restoration rule. Under the stated size assumptions, each operation and each scope then contributes a bounded amount of source. If each operation–scope pair has an independent policy, every one of those choices requires a representation. A library-defined sequencing operator removes the need for each compatible author to implement sequencing, while leaving the author’s explicit routing decisions observable.
+Transparent scopes can be crossed by a common lookup and restoration rule. Under the stated size assumptions, each operation and each scope then contributes a bounded amount of source. If each operation–scope pair has an independent policy, every one of those choices requires a representation. The detector inherited sequencing through `Inspection extends Ordinary`. Its two threshold checks shared a single exposure. The deployment still had to choose which handler to install and which destination it should read.
 
 The Store derivation gives a similar criterion for exchanging evaluation schedules. A stable input and a total, observation-free kernel permit equal results under recomputation and reuse. If individual evaluations emit events, the two schedules can produce different histories. Any claim of lower composition cost must specify both what authors supply and which observations an implementation owes its caller.
 
@@ -863,7 +871,7 @@ completion and no observable effects from evaluating the rules. [Comonad class a
 
 ### Corollary for the inspection service
 
-Under the CoD installation in the listing, `behave @pixel()` at $q$ reads $v(q)$.
+Under the coordinate bindings in the CoD listing, `pixel()` at $q$ reads $v(q)$.
 `at_east` and `at_north` invoke the supplied body at $e(q)$ and $n(q)$ respectively,
 then restore the caller's focus. The horizontal field is therefore
 $h(q)=v(q)+v(e(q))$. Applying the unchanged detector at $p$ gives $v(p)-v(n(p))$ for the
@@ -875,7 +883,7 @@ $h(q)$ answers identically. By pointwise equality, either field can be supplied 
 extensional second rule at any requested position. In particular their scores and the set
 of positions passing the fixed threshold agree. This argument supplies the cache
 substitution. The third law additionally justifies regrouping when another stage is added.
-Choosing `perform` in the CoD sample changes the lookup premise. Changing the pixels in place removes the single $v$ on which the proof depends.
+A sampler that ignores the active focus violates the lookup premise. Changing the pixels in place removes the single $v$ on which the proof depends.
 
 ### What an effectful extension would have to prove
 

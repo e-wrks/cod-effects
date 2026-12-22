@@ -1,0 +1,95 @@
+default UInt64
+using symbol "std:io" @print
+val symbol @row:UInt64;
+val symbol @col:UInt64;
+val symbol @tile:UInt64;
+
+func east(x:UInt64) -> UInt64 {
+    if (x == 2) { return x }
+    return x + 1
+}
+func north(y:UInt64) -> UInt64 {
+    if (y == 0) { return y }
+    return y - 1
+}
+
+proc pixel() -> Int64 {
+    const ref image:const array[Int64, UInt64] = [1, 2, 4, 3, 8, 13, 7, 11, 19]
+    return image[@row * 3 + @col]
+}
+
+proc at_east(here sample() -> Int64) -> Int64 {
+    effect @col <- east(@col)
+    return sample()
+}
+
+proc at_north(here sample() -> Int64) -> Int64 {
+    effect @row <- north(@row)
+    return sample()
+}
+
+proc east_sum(here sample() -> Int64) -> Int64 {
+    return sample() + at_east(sample)
+}
+
+proc north_difference(here sample() -> Int64) -> Int64 {
+    return sample() - at_north(sample)
+}
+
+proc raw_contrast() -> Int64 {
+    return north_difference() { pixel() }
+}
+
+proc north_contrast() -> Int64 {
+    return north_difference() { east_sum() { pixel() } }
+}
+
+view Report { val count:UInt64, val row:UInt64, val col:UInt64, val score:Int64 }
+func empty() -> Report { return { 0 -> count, 0 -> row, 0 -> col, 0:Int64 -> score } }
+view symbol @report:Report;
+
+proc flag(y:UInt64, x:UInt64, score:Int64) -> void {
+    @report.count <-:+ 1
+    @report.row <- y
+    @report.col <- x
+    @report.score <- score
+    return
+}
+
+proc inspect_cell() -> void {
+    val score <- north_contrast()
+    if (score >= 12) { flag(@row, @col, score) }
+    return
+}
+
+proc inspect_tile_cell(tile_id:UInt64) -> void {
+    effect @tile <- tile_id
+    inspect_cell()
+}
+
+proc check_corner() -> void {
+    effect @row <- 0
+    effect @col <- 2
+    assert east_sum() { pixel() } == 8
+    assert north_contrast() == 0
+    inspect_tile_cell(3)
+}
+
+proc check() -> void {
+    view flags := empty()
+    effect @report = flags
+    effect @row <- 1
+    effect @col <- 1
+    effect @tile <- 9
+    val raw <- raw_contrast()
+    val filtered <- north_contrast()
+    assert raw == 6 && filtered == 15
+    inspect_tile_cell(2)
+    assert flags.count == 1 && flags.row == 1 && flags.col == 1 && flags.score == 15
+    assert @tile == 9 && @row == 1 && @col == 1
+    check_corner()
+    assert flags.count == 1 && @row == 1 && @col == 1
+    behave @print(raw:UInt64)
+    behave @print(filtered:UInt64)
+}
+check();

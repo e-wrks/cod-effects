@@ -1,87 +1,119 @@
 # Facing Complexity with Scoped Effect Composition
 
-*CoD developer guide · initial draft*
+A factory wants to try a candidate detector on the same exposure as its production detector. Part 42 gives a reading of 80. Production rejects at 90, the candidate at 70. **How can the two runs share one reading while only production can send a reject command?**
 
-A factory wants to try a candidate detector on the same frame as its production detector. Production keeps control of the equipment. The candidate writes down what it would reject. Start with one part, a simulated camera and two recording outputs. The camera and the two outputs each keep a count. Before reading the wiring, predict how many acquisitions, production commands and shadow entries you expect.
+The [exercise](../papers/examples/scoped-inspection/__main__.cod) uses counters in place of equipment. Before running it, predict the number of acquisitions, production commands and shadow records, in that order. From the repository root, use the [first-stage CoD booter](https://github.com/e-wrks/cod-seed/tree/15a9f90fd76fe786defb412e57ba613247195e4f) with its bundled `monad` library.
+
+```sh
+entry=papers/examples/scoped-inspection/__main__.cod
+cod-booter --check-declarations "$entry"
+cod-booter --run "$entry"
+```
 
 ## Lexical Names, Dynamic Bindings, and Static Checks
 
-Publish the operation the detector is entitled to request in a shared vocabulary module. Give it a domain meaning precise enough for another team to implement.
+The [vocabulary](../papers/examples/scoped-inspection/Vocabulary.cod) gives the deployment a choice of destination. In this exercise 1 means a production command and 2 means a shadow record. A detector that passes returns 0 without asking for a destination.
 
 ```cod
-# inspection-vocabulary.cod
-symbol @request_reject:proc(part:u64) -> void
-export proc @request_reject
+export val symbol @destination:UInt64;
+symbol @reject_route:proc() -> UInt64;
+
+proc @reject_route() -> UInt64 {
+    return @destination
+}
+export proc @reject_route;
 ```
 
-The detector selects that identity from the vocabulary. It can now ask the active deployment what to do when a part crosses its threshold.
+The [detector](../papers/examples/scoped-inspection/Detector.cod) selects that procedure family. The caller supplies a test that returns a Boolean. Only a positive result leads to a routing request.
 
 ```cod
-# detector.cod
-symbol from "./inspection-vocabulary.cod" @request_reject
+using "./Vocabulary.cod" proc @reject_route
+using "monad" { Ordinary }
 
-export proc inspect(part:u64, sample:u64, threshold:u64) -> void {
-    if (sample >= threshold) { behave @request_reject(part) }
+export cap Inspection extends Ordinary { export val @sample:UInt64, export val @threshold:UInt64 }
+
+export proc inspect(action detect:[-> bool] with Inspection in G) -> UInt64 ∀[const owner G] {
+    if (detect()) { return behave @reject_route() }
+    return 0
 }
 ```
 
-A separately declared symbol of the same name would have a distinct identity. Selecting the vocabulary supplies the contract. A reachable installation supplies the handler. For a **procedure symbol**, choose the call form at the site that knows which interpretation it needs.
+The `using` declaration selects a shared identity. Declaring another symbol with the same spelling would create a different identity. For `behave`, the caller also needs to install a handler. For a [procedure symbol](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#procedure-call-forms), choose the call form according to the intended source of the routing decision.
 
-| Call | What happens |
-| --- | --- |
-| `@op(x)` | Call the lexically, statically bound procedure family. Ordinary method dispatch applies within it. A replacement handler installed for that symbol does not intercept this call. |
-| `behave @op(x)` | Call the currently installed handler using the dynamic bindings effective at invocation. |
-| `perform @op(x)` | Call the currently installed handler and replay its required bindings captured **at that installation**. Installing the same definition again can capture different bindings. |
+| Call | Which code runs? | Which destination does it read? |
+| --- | --- | --- |
+| `@reject_route()` | The lexical procedure family, with ordinary method dispatch | The current destination |
+| `behave @reject_route()` | The active handler | The current destination |
+| `perform @reject_route()` | The active handler | The destination saved when this handler was installed |
 
-[Shared vocabulary identities](https://github.com/e-wrks/cod-lang/blob/main/design/ModuleWorlds.md#vocabulary-modules-establish-shared-identities) · [Procedure call and installation rules](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#lexical-selection-installation-and-invocation)
+## Prepare the test before acquiring a frame
+
+The application imports `using "monad" { Ordinary, Monad, (>>=) }`. Its first action reads the existing sample. The second compares the value it receives with the current threshold.
+
+```cod
+Inspection::functor read_sample() -> UInt64 { return Inspection::@sample }
+data AtLeast {}
+const proc AtLeast.(())(sample:UInt64) -> bool {
+    return sample >= Inspection::@threshold
+}
+```
+
+The following lines in `check_shadow` build one test for both runs. At this point the camera has never been called.
+
+```cod
+own region g:Run <- make region {}
+Inspection::action meets = make AtLeast in g {}
+action detect = read_sample >>= meets
+```
+
+The [`Monad` operation](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/Operations.cod) requires the first result to be passable to the continuation. Here both use `UInt64`. The [implementation for `Ordinary`](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/__modu__.cod) stores the two actions together in `g`. Calling `detect()` later reads the sample and passes it to `meets`.
+
+Why declare `Inspection extends Ordinary`? That [inheritance](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#inheriting-knowhow-implementations-through-caps) makes the library implementation available for `Inspection`. The resulting action still requires the sample and threshold at invocation. The separate call to `behave @reject_route()` belongs to `inspect`. We checked this boundary by calling `detect()` directly without installing the routing procedure or either destination. The first call returned false and the second true. Neither counter advanced.
 
 ## Wire production and shadow to one acquisition
 
-In the application module, select `inspect` and the same vocabulary symbol. Use `check_shadow()` as the exercise entry. The fixture camera returns the scalar sample 80 for part 42. Its acquisition counter advances inside the camera. Use ordinary thresholds 90 for production and 70 for the candidate. Both outputs below are recording adapters, so the exercise needs no equipment.
+`acquire` increments the acquisition count and returns 80. `record` checks the part number and increments the counter selected by the route. The application installs the procedure once, while destination 1 is active.
 
 ```cod
-using "./detector.cod" inspect
-symbol from "./inspection-vocabulary.cod" @request_reject
-
-proc acquire(count:u64 in O) -> u64 where [const owner O] {
-    count <- count + 1u64
-    return 80u64
-}
-
-proc check_shadow() -> void {
-    val acquisitions <- 0u64
-    val commands <- 0u64
-    val would_reject <- 0u64
-    val sample <- acquire(acquisitions)
-
-    effect @request_reject(part:u64) -> void {
-        assert part == 42u64
-        commands <- commands + 1u64
-    }
-    inspect(42u64, sample, 90u64)
-    {{
-        effect @request_reject(part:u64) -> void {
-            assert part == 42u64
-            would_reject <- would_reject + 1u64
-        }
-        inspect(42u64, sample, 70u64)
-    }}
-    assert acquisitions == 1u64
-    assert commands == 0u64
-    assert would_reject == 1u64
-}
+val acquisitions <- 0
+val commands <- 0
+val would_reject <- 0
+effect Inspection::@sample <- acquire(acquisitions)
+effect Inspection::@threshold <- 90
+effect @destination <- 1
+effect proc @reject_route;
+record(42, inspect(detect), commands, would_reject)
+assert commands == 0 && would_reject == 0;
+{{
+    effect Inspection::@threshold <- 70
+    effect @destination <- 2
+    record(42, inspect(detect), commands, would_reject)
+}};
+assert Inspection::@threshold == 90 && @destination == 1
+assert acquisitions == 1 && commands == 0 && would_reject == 1
 ```
 
-Both runs use the same sample. The candidate issues the only request. Its inner installation interprets that request as a shadow observation. Leaving the scope restores the production installation. As a control, remove only the inner installation. The counters become **1 / 1 / 0**. Every request still has a compatible handler, so detecting the wrong business policy requires checking the destination. Now try invoking the detector from an entry with **no** installation on its calling path. The checking contract requires rejection for the unsupplied operation. Pre-2.0 checking takes the union of outstanding requirements over the selected procedure family. [Binding availability and checker scope](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#family-wide-effect-requirements-before-20)
+The booter printed **1 / 0 / 1**. Production passed the part. Only the candidate requested a route. Its call used destination 2. Leaving the block restored threshold 90 and destination 1. The write to the shadow counter survived. Moving `acquire` inside `read_sample` would turn two reads of a frame into two exposures.
 
 ## Diagnose an unexpected destination
 
-Use the [worked scoped audit](../papers/examples/ScopedTileAudit.md#contract-and-observations). Its recorder installs at destination **1**. The caller then selects **9** and the tile temporarily selects **2**. Predict the audit before reading the check. With `perform`, the recorder writes at 1. With `behave`, it writes at 2. After recording, the tile sees 2. After the tile returns or throws its checked fault, the caller sees 9. The completed audit entry remains visible. When debugging a shadow leak, identify which handler was installed, which bindings that installation captured, and which verb the caller used. Capturing a reference preserves its actual-owner dependency. [Capture and owner lifetime](https://github.com/e-wrks/cod-lang/blob/main/design/SymbolicDynamicScope.md#regional-resource-capture-preserves-owners)
+Start from the original files for each row. For the first two, leave the original assertion in place to see it fail. Then change the expected counts to `commands == 1 && would_reject == 0` to print the observed trace.
+
+| Edit | What the first-stage booter did | What to inspect |
+| --- | --- | --- |
+| Remove the inner `effect @destination <- 2` | Checked and printed **1 / 1 / 0** with the revised expectation | The outer destination remains available. |
+| Change `behave` to `perform` in `Detector.cod` | Checked and printed **1 / 1 / 0** with the revised expectation | The inner destination exists, but the handler replays 1. |
+| Use the bare `@reject_route()` and remove `effect proc @reject_route;` | Checked and printed **1 / 0 / 1** | The lexical method reads the current destination. No replacement handler can intercept this call. |
+| Remove only `effect proc @reject_route;` | Rejected the call to `check_shadow` | Selecting a family leaves its dynamic installation to the caller. |
+| Remove the sample installation | Rejected the call to `check_shadow` | The saved test still needs `Inspection::@sample`. |
+| Remove `extends Ordinary` | Rejected `read_sample >>= meets` | No matching `Monad` implementation was selected. |
+
+The checker can establish that a handler is available. Deciding whether this run may actuate equipment takes a separate check of the destination. For a version that also exercises restoration after failure, see the [scoped audit](../papers/examples/ScopedTileAudit.md#contract-and-observations).
 
 ## Add an audit without editing the detectors
 
-Keep `@request_reject` as the vocabulary operation for a proposal. Declare a separate `@reject_command_issued` audit operation at the device adapter for “reject command issued.” To add a request audit to this fixture, introduce `val requests <- 0u64` beside the other counters. Define an ordinary helper that increments a supplied audit counter, and call it at the start of both installed request handlers. Leave `inspect` alone. After the two runs, assert `requests == 1u64`, `commands == 0u64` and `would_reject == 1u64`. Replacing the counters with recorders keyed by part gives one request for part 42 and no issued-command record. A second detector using the same request protocol participates immediately. A detector that calls the driver directly bypasses that boundary. An audit promising coverage of all device commands needs control over the driver entry points.
+Count a proposal when `record` receives a nonzero route. Count an issued command only on route 1. The original run should now report **one proposal and zero commands**. The two misrouted runs still have one proposal. A detector that calls a driver directly bypasses this audit, so a promise to cover every command must be enforced at the driver boundary.
 
-When audit and retry must wrap the same work, pass a bounded `here` body or an explicit next operation and specify who invokes it. Re-entering `behave @op` from its own replacement selects the active handler again. `perform` replays the required bindings captured when that handler was installed. The next step in a wrapper must be supplied explicitly. An outer audit can count one logical inspection while an audit inside retry counts two attempts. Choose the observation the business requested.
+When retry enters the picture, decide whether the audit counts one logical inspection or each physical attempt. The [tile replay](../papers/examples/TileReport.cod) supplies the next step explicitly as a synchronous `here` body. Invoking `behave` again from a replacement can re-enter that replacement. `perform` also selects the active handler. Neither advances to an earlier wrapper.
 
-As a next exercise, let a new detector request a manual inspection. Decide whether a shadow run may open a real work order, then supply that policy where the run is assembled. The [sister paper](../papers/MarginalCostOfComposition.md) asks what this change should cost each author. The examples here illustrate source contracts and expected observations. For a production exercise, record which frontend and revision accept the module forms and execute the assertions. Executable packaging, a longer troubleshooting walkthrough and measured onboarding results remain future work.
+Try adding a manual-inspection request. Should a shadow run open a real work order? The [companion paper](../papers/MarginalCostOfComposition.md#counting-the-things-authors-must-supply) asks which parts of that change the library can supply and which decisions remain with the deployment.

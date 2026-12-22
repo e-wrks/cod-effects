@@ -1,0 +1,72 @@
+# Two shots, starting at serial 1. Encode each (serial, gain) as two digits.
+default UInt64
+using symbol "std:io" @print
+view Camera { val serial:UInt64, val credits:UInt64 }
+view Journal { val entries:UInt64 }
+func camera_state(n:UInt64) -> Camera { return { 1 -> serial, n -> credits } }
+func journal(n:UInt64) -> Journal { return { n -> entries } }
+view symbol @camera:Camera;
+view symbol @report:Journal;
+val symbol @gain:UInt64;
+
+proc acquire() -> UInt64 {
+    if (@camera.credits == 0) { return 0 }
+    val serial <- @camera.serial
+    @camera.credits <-:- 1
+    @camera.serial <-:+ 1
+    return serial
+}
+
+proc read_gain() -> UInt64 { return @gain }
+proc flag(serial:UInt64, sampled:UInt64) -> void {
+    @report.entries <- 100 * @report.entries + 10 * serial + sampled
+    return
+}
+
+proc with_gain(here body() -> bool, value:UInt64) -> bool {
+    effect @gain <- value
+    return body()
+}
+
+proc publish_if_accepted(here body() -> bool) -> bool {
+    view draft := journal(@report.entries)
+    val accepted <- false;
+    {{
+        effect @report = draft
+        accepted <- body()
+    }};
+    if (accepted) { @report.entries <- draft.entries }
+    return accepted
+}
+
+proc shot(approve:bool) -> bool {
+    val serial <- acquire()
+    if (serial == 0) { return false }
+    flag(serial, read_gain())
+    return approve
+}
+
+proc inspection(first:bool, second:bool, credits:UInt64) -> void {
+    val a <- with_gain(7) { publish_if_accepted() { shot(first) } }
+    val b <- publish_if_accepted() { shot(second) }
+    assert a == (first && credits >= 1)
+    assert b == (second && credits >= 2)
+    return
+}
+
+proc check(credits:UInt64, first:bool, second:bool, expected:UInt64) -> void {
+    view device := camera_state(credits)
+    view log := journal(0)
+    effect @camera = device
+    effect @report = log
+    effect @gain <- 3
+    inspection(first, second, credits)
+    assert device.serial == credits + 1 && device.credits == 0 && read_gain() == 3
+    assert log.entries == expected
+    behave @print(log.entries)
+}
+check(2, false, true, 23);
+check(2, true, true, 1723);
+check(2, true, false, 17);
+check(1, true, true, 17);
+check(0, true, true, 0);
