@@ -1,83 +1,144 @@
 # cod-booter --check-declarations papers/examples/CommitNotice.cod
 # cod-booter --run papers/examples/CommitNotice.cod
-# Each pair runs the factory and then the handwritten inline. Expect 2 2 1 1.
-# Removing both Notice constructions from prepare_inline and leaving only
-# current.name in their place should fail at the Batch initializer.
+# For factory, inline and shared selection, expect counts 2 2 2.
+# Rolling back the second registration gives 1 1 1. Check recipients inside replay.
 default UInt64
-using "cod/operators" { Eq, (==) }
-using "string" StringBuilder
 using symbol "std:io" @print
 
-data Person { name:String }
-data Notice { recipient:String }
+enum Registration:UInt8 { Factory, Inline, Shared }
 region Store {}
-data Batch { ref first:Notice, ref second:Notice }
+data Person { name:String, received:UInt64 }
+cap Mail {}
+data Notice[owner G] { ref target:Person }
 
-func make_notice(person:const Person in G) -> ref Notice in G ∀[owner G] {
-    ref notice = make Notice in G { recipient = person.name }
-    return notice
+# An inbox counter stands in for delivery. No external mail is sent.
+proc send(person:Person in G) -> UInt64 ∀[const owner G] {
+    person.received <-:+ 1
+    return 1
 }
 
-func prepare(ref current:const Person in G, lin:const Person in G) -> ref Batch in G ∀[owner G] {
-    ref a = make_notice(current)
-    current = lin
-    ref b = make_notice(current)
-    ref batch = make Batch in G {
-        first = a
-        second = b
+proc (Notice in G).(())() -> UInt64 ∀[const owner G] {
+    return send(self.target)
+}
+
+# Only entries up to size are pending. The stateless placeholder never runs.
+Mail::functor empty() -> UInt64 { return 0 }
+data Transaction[owner G] {
+    action first:[-> UInt64] with Mail in G,
+    action second:[-> UInt64] with Mail in G,
+    size:UInt64
+}
+
+proc on_commit(tx:Transaction in G, action cb:[-> UInt64] with Mail in G) -> void ∀[owner G] {
+    assert tx.size < 2
+    tx.size <-:+ 1
+    if (tx.size == 1) {
+        tx.first = cb
+        return
     }
-    return batch
+    tx.second = cb
+    return
 }
 
-func prepare_inline(ref current:const Person in G, lin:const Person in G) -> ref Batch in G ∀[owner G] {
-    ref a = make Notice in G { recipient = current.name }
-    current = lin
-    ref b = make Notice in G { recipient = current.name }
-    ref batch = make Batch in G {
-        first = a
-        second = b
+proc make_callback(person:Person in G) -> action[-> UInt64] with Mail in G ∀[owner G] {
+    action callback:[-> UInt64] with Mail in G = make Notice in G { target = person }
+    return callback
+}
+
+# The example has two distinct recipients. Rebind the same loop variable.
+proc register(tx:Transaction in G, ref recipient:Person in G, last:Person in G, inline:bool)
+    -> void ∀[owner G] {
+    while (true) {
+        if (inline) {{
+            action callback:[-> UInt64] with Mail in G = make Notice in G { target = recipient }
+            on_commit(tx, callback)
+        }} else {
+            on_commit(tx, make_callback(recipient))
+        }
+        if (recipient is last) { break }
+        recipient = last
     }
-    return batch
 }
 
-proc deliver(here send(notice:const Notice in G) -> void,
-    batch:const Batch in G, keep_second:bool) -> void ∀[const owner G] {
-    send(batch.first)
-    if (keep_second) { send(batch.second) }
+# The counterexample keeps a shared selection for lookup at commit.
+data Selection { ref recipient:Person }
+data Follow[owner G] { ref selection:Selection }
+proc send_current(current:Selection in G) -> UInt64 ∀[const owner G] {
+    return send(current.recipient)
+}
+proc (Follow in G).(())() -> UInt64 ∀[const owner G] {
+    return send_current(self.selection)
 }
 
-proc append(preview:StringBuilder in P, notice:const Notice in G) -> void ∀[owner P, const owner G] {
-    preview.writeUtf8(notice.recipient)
-    preview.writeUtf8("\n")
+proc register_shared(tx:Transaction in G, ref recipient:Person in G, last:Person in G)
+    -> void ∀[owner G] {
+    ref current = make Selection in G { recipient = recipient }
+    while (true) {
+        current.recipient = recipient;
+        {{
+            action callback:[-> UInt64] with Mail in G = make Follow in G { selection = current }
+            on_commit(tx, callback)
+        }};
+        if (recipient is last) { break }
+        recipient = last
+    }
 }
 
-func same(a:const T in A, b:const T in B) -> bool ∀[T, Eq[T], const owner A, const owner B] {
-    return a == b
+proc commit(here observed() -> void, tx:Transaction in G) -> UInt64 ∀[owner G] {
+    val pending <- tx.size
+    tx.size <- 0
+    if (pending == 0) { return 0 }
+    val sent <- tx.first()
+    observed()
+    if (pending == 2) {
+        sent <-:+ tx.second()
+        observed()
+    }
+    action noop in G = empty
+    tx.first = noop
+    tx.second = noop
+    return sent
 }
 
-proc replay(keep_second:bool, expected:const String in T) -> void ∀[const owner T] {
+proc rollback_last(tx:Transaction in G) -> void ∀[owner G] {
+    assert tx.size == 2
+    action noop in G = empty
+    tx.second = noop
+    tx.size <- 1
+    return
+}
+
+proc replay(mode:Registration, reject_last:bool) -> void {
     own region store:Store <- make region {}
-    const ref jo = make Person in store { name = make String("Jo") in store }
-    const ref lin = make Person in store { name = make String("Lin") in store }
-    const ref batch = prepare(jo, lin)
-    show(batch, keep_second, expected)
-    const ref inlined = prepare_inline(jo, lin)
-    show(inlined, keep_second, expected)
-}
-
-proc show(batch:const Batch in G, keep_second:bool, expected:const String in T)
-    -> void ∀[const owner G, const owner T] {
-    assert batch.first is not batch.second
-    const ref preview = make StringBuilder()
+    const ref jo = make Person in store { name = make String("Jo") in store; received <- 0 }
+    const ref lin = make Person in store { name = make String("Lin") in store; received <- 0 }
+    action noop in store = empty
+    ref tx = make Transaction in store { first = noop; second = noop; size <- 0 }
+    val shared <- mode == (Shared:Registration)
+    if (shared) { register_shared(tx, jo, lin) }
+    else { register(tx, jo, lin, mode == (Inline:Registration)) }
+    assert tx.size == 2
+    assert jo.received == 0 && lin.received == 0
+    if (reject_last) { rollback_last(tx) }
+    # The observer runs after each delivery. Check both inboxes in order.
     val count <- 0
-    deliver(batch, keep_second) (notice) => {{
+    val sent <- commit(() => {{
         count <-:+ 1
-        append(preview, notice)
-    }}
-    const ref names = make String(preview)
-    assert same(names, expected)
+        if (shared) { assert jo.received == 0 && lin.received == count }
+        else { assert jo.received == 1 && lin.received == count - 1 }
+    }}, tx)
+    assert count == sent
+    if (reject_last) { assert sent == 1 }
+    else { assert sent == 2 }
+    assert tx.size == 0
+    val repeated <- commit(() => {{ (count <-:+ 1):void }}, tx)
+    assert repeated == 0 && count == sent
     behave @print(count)
 }
 
-replay(true, "Jo\nLin\n");
-replay(false, "Jo\n");
+replay(Factory:Registration, false);
+replay(Inline:Registration, false);
+replay(Shared:Registration, false);
+replay(Factory:Registration, true);
+replay(Inline:Registration, true);
+replay(Shared:Registration, true);
