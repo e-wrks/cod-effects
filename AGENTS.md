@@ -54,3 +54,10 @@ implementation and a decision by an invoked operation to retry.
   complete and legible, with correct indices, alignment and line breaks.
   Fix raw TeX, missing glyphs, clipping and overlaps before handoff. A
   successful build or a clean GitHub preview alone cannot establish this.
+
+## PDF appearance
+
+Use only black, white and shades of gray throughout every PDF, including
+links, figures, tables and code. Underline links and use labels, line styles
+or patterns to distinguish data. Check the rendered pages for color and
+legibility.

@@ -448,7 +448,7 @@ label without changing the operation interface.
 
 <a id="haskell-with-mtl"></a>
 
-For the action-library comparison, keep the application's scope order fixed across a translation. Two stages with the same incoming camera, gain and reporting requirements can commit different batches at the same final camera state. Checking both ordered journals detects the difference. [Two publication scopes](../MarginalCostOfComposition.md#compose-the-inspection-retry-and-publication)
+For the action-library comparison, keep the application's scope order fixed across a translation. Two stages with the same incoming camera, gain and reporting requirements can commit different batches at the same final camera state. Checking both ordered journals detects the difference. [Two publication scopes](../CostOfComposition.md#compose-the-inspection-retry-and-publication)
 
 ## Three StateT layers and five WriterT layers
 
@@ -912,6 +912,6 @@ includes telemetry in the provisional evidence, the stage must also implement it
 publication contract.
 
 These are costs of routing repeated instances of two effect families. The paper's
-[interface/transformer matrix](../MarginalCostOfComposition.md#where-the-m--n-obligations-arise)
+[interface/transformer matrix](../CostOfComposition.md#where-the-m--n-obligations-arise)
 counts independently extensible *interfaces and layer constructors*. Three states and
 five writers by themselves establish neither fifteen adapters nor an asymptotic bound.

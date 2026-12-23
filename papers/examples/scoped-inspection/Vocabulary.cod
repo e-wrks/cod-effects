@@ -1,0 +1,7 @@
+export val symbol @destination:UInt64;
+symbol @reject_route:proc() -> UInt64;
+
+proc @reject_route() -> UInt64 {
+    return @destination
+}
+export proc @reject_route;

@@ -1,0 +1,53 @@
+default UInt64
+using "./Detector.cod" { Inspection, inspect }
+using "monad" { Ordinary, Monad, (>>=) }
+using "./Vocabulary.cod" proc @reject_route
+using symbol "./Vocabulary.cod" @destination
+using symbol "std:io" @print
+
+Inspection::functor read_sample() -> UInt64 { return Inspection::@sample }
+data AtLeast {}
+const proc AtLeast.(())(sample:UInt64) -> bool {
+    return sample >= Inspection::@threshold
+}
+
+region Run {}
+
+proc acquire(count:UInt64 in G) -> UInt64 ∀[const owner G] {
+    count <-:+ 1
+    return 80
+}
+
+proc record(part:UInt64, route:UInt64, commands:UInt64 in G, shadow:UInt64 in G) -> void ∀[const owner G] {
+    assert part == 42 && route <= 2
+    if (route == 1) { commands <-:+ 1 }
+    if (route == 2) { shadow <-:+ 1 }
+    return
+}
+
+proc check_shadow() -> void {
+    own region g:Run <- make region {}
+    Inspection::action meets = make AtLeast in g {}
+    action detect = read_sample >>= meets
+
+    val acquisitions <- 0
+    val commands <- 0
+    val would_reject <- 0
+    effect Inspection::@sample <- acquire(acquisitions)
+    effect Inspection::@threshold <- 90
+    effect @destination <- 1
+    effect proc @reject_route;
+    record(42, inspect(detect), commands, would_reject)
+    assert commands == 0 && would_reject == 0;
+    {{
+        effect Inspection::@threshold <- 70
+        effect @destination <- 2
+        record(42, inspect(detect), commands, would_reject)
+    }};
+    assert Inspection::@threshold == 90 && @destination == 1
+    assert acquisitions == 1 && commands == 0 && would_reject == 1
+    behave @print(acquisitions)
+    behave @print(commands)
+    behave @print(would_reject)
+}
+check_shadow();

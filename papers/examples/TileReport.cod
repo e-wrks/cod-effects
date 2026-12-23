@@ -1,0 +1,172 @@
+# Single-digit entries form a bounded journal. Zero is the empty journal.
+default UInt64
+using symbol "std:io" @print
+
+view Cell { val value:UInt64 }
+func cell(n:UInt64) -> Cell { return { n -> value } }
+
+view symbol @serial_cell:Cell;
+view symbol @credit_cell:Cell;
+view symbol @gain_cell:Cell;
+view symbol @acquired_sink:Cell;
+view symbol @rejects_sink:Cell;
+view symbol @passes_sink:Cell;
+view symbol @defects_sink:Cell;
+view symbol @samples_sink:Cell;
+
+proc next_serial() -> UInt64 {
+    @serial_cell.value <-:+ 1
+    return @serial_cell.value
+}
+
+proc charge() -> void {
+    @credit_cell.value <-:- 2
+    return
+}
+
+proc take_gain() -> UInt64 {
+    val previous <- @gain_cell.value
+    @gain_cell.value <-:+ 1
+    return previous
+}
+
+func appended(log:UInt64, n:UInt64) -> UInt64 { return 10 * log + n }
+proc acquired(n:UInt64) -> void {
+    @acquired_sink.value <- appended(@acquired_sink.value, n)
+    return
+}
+proc rejects(n:UInt64) -> void {
+    @rejects_sink.value <- appended(@rejects_sink.value, n)
+    return
+}
+proc passes(n:UInt64) -> void {
+    @passes_sink.value <- appended(@passes_sink.value, n)
+    return
+}
+proc defects(n:UInt64) -> void {
+    @defects_sink.value <- appended(@defects_sink.value, n)
+    return
+}
+proc samples(n:UInt64) -> void {
+    @samples_sink.value <- appended(@samples_sink.value, n)
+    return
+}
+
+proc inspect(reject_through:UInt64) -> bool {
+    val id <- next_serial()
+    charge()
+    val gain <- take_gain()
+    acquired(id)
+    defects(id)
+    samples(gain)
+    if (id <= reject_through) {
+        rejects(id)
+        return false
+    }
+    passes(id)
+    return true
+}
+
+proc retry_once(here body() -> bool) -> bool { return body() || body() }
+
+proc stage(here body() -> bool) -> bool {
+    view ids := cell(@defects_sink.value)
+    view gains := cell(@samples_sink.value)
+    val accepted <- false;
+    {{
+        effect @defects_sink = ids
+        effect @samples_sink = gains
+        accepted <- body()
+    }};
+    if (accepted) {
+        @defects_sink.value <- ids.value
+        @samples_sink.value <- gains.value
+    }
+    return accepted
+}
+
+enum StageScope:UInt8 { PerAcquisition, PerTile }
+
+proc tile(scope:StageScope, k:UInt64) -> bool {
+    if (scope == (PerAcquisition:StageScope)) {
+        return retry_once() { stage() { inspect(k) } }
+    }
+    return stage() { retry_once() { inspect(k) } }
+}
+
+proc nested(approve:bool) -> bool {
+    return stage() {{
+        val inner <- stage() { inspect(0) }
+        assert inner
+        assert @defects_sink.value == 71 && @samples_sink.value == 83
+        return approve
+    }}
+}
+
+enum Trial:UInt8 { PerAcquisitionTest, PerTileTest, RejectOuter, AcceptOuter }
+
+proc exercise(trial:Trial, k:UInt64) -> bool {
+    if (trial == (RejectOuter:Trial)) { return nested(false) }
+    if (trial == (AcceptOuter:Trial)) { return nested(true) }
+    if (trial == (PerAcquisitionTest:Trial)) { return tile(PerAcquisition:StageScope, k) }
+    return tile(PerTile:StageScope, k)
+}
+
+proc check(trial:Trial, k:UInt64, prefix:bool,
+           expected_ids:UInt64, expected_gains:UInt64) -> void {
+    view serial := cell(0)
+    view credits := cell(8)
+    view gain := cell(3)
+    view all_ids := cell(0)
+    view bad := cell(0)
+    view good := cell(0)
+    view ids := cell(0)
+    view gains := cell(0)
+    effect @serial_cell = serial
+    effect @credit_cell = credits
+    effect @gain_cell = gain
+    effect @acquired_sink = all_ids
+    effect @rejects_sink = bad
+    effect @passes_sink = good
+    effect @defects_sink = ids
+    effect @samples_sink = gains
+    if (prefix) {
+        defects(7)
+        samples(8)
+    }
+    val accepted <- exercise(trial, k)
+    assert accepted == (trial != (RejectOuter:Trial) && k < 2)
+    if (k == 0) {
+        assert serial.value == 1 && credits.value == 6 && gain.value == 4
+        assert all_ids.value == 1 && bad.value == 0 && good.value == 1
+    } else {
+        assert serial.value == 2 && credits.value == 4 && gain.value == 5
+        assert all_ids.value == 12
+        if (k == 1) { assert bad.value == 1 && good.value == 2 }
+        else { assert bad.value == 12 && good.value == 0 }
+    }
+    assert ids.value == expected_ids && gains.value == expected_gains
+    if (k == 1 && !prefix) {
+        behave @print(ids.value)
+        behave @print(gains.value)
+    }
+    return
+}
+
+check(PerAcquisitionTest:Trial, 0, false, 1, 3);
+check(PerTileTest:Trial, 0, false, 1, 3);
+check(PerAcquisitionTest:Trial, 1, false, 2, 4);
+check(PerTileTest:Trial, 1, false, 12, 34);
+check(PerAcquisitionTest:Trial, 2, false, 0, 0);
+check(PerTileTest:Trial, 2, false, 0, 0);
+
+check(PerAcquisitionTest:Trial, 0, true, 71, 83);
+check(PerTileTest:Trial, 0, true, 71, 83);
+check(PerAcquisitionTest:Trial, 1, true, 72, 84);
+check(PerTileTest:Trial, 1, true, 712, 834);
+check(PerAcquisitionTest:Trial, 2, true, 7, 8);
+check(PerTileTest:Trial, 2, true, 7, 8);
+
+# An accepted inner stage remains subject to the outer verdict.
+check(RejectOuter:Trial, 0, true, 7, 8);
+check(AcceptOuter:Trial, 0, true, 71, 83);

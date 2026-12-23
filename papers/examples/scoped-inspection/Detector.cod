@@ -1,0 +1,9 @@
+using "./Vocabulary.cod" proc @reject_route
+using "monad" { Ordinary }
+
+export cap Inspection extends Ordinary { export val @sample:UInt64, export val @threshold:UInt64 }
+
+export proc inspect(action detect:[-> bool] with Inspection in G) -> UInt64 ∀[const owner G] {
+    if (detect()) { return behave @reject_route() }
+    return 0
+}
