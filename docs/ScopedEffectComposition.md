@@ -66,9 +66,11 @@ Inspection::action meets = make AtLeast in g {}
 action detect = read_sample >>= meets
 ```
 
-The [`Monad` operation](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/Operations.cod) requires the first result to be passable to the continuation. Here both use `UInt64`. The [implementation for `Ordinary`](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/__modu__.cod) stores the two actions together in `g`. Calling `detect()` later reads the sample and passes it to `meets`.
+**How does the compiler find `>>=`?** The library’s [`knowhow Monad[cap M]`](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/Operations.cod) declares the operation for two actions with the same cap. Here the compiler needs `Monad[Inspection]`. Because `Inspection` [extends `Ordinary`](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#inheriting-knowhow-implementations-through-caps), it can use the [library’s implementation for `Ordinary`](https://github.com/e-wrks/cod-seed/blob/main/booter/library/monad/__modu__.cod).
 
-Why declare `Inspection extends Ordinary`? That [inheritance](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#inheriting-knowhow-implementations-through-caps) makes the library implementation available for `Inspection`. The resulting action still requires the sample and threshold at invocation. The separate call to `behave @reject_route()` belongs to `inspect`. We checked this boundary by calling `detect()` directly without installing the routing procedure or either destination. The first call returned false and the second true. Neither counter advanced.
+**What must the caller still supply?** The composed action keeps the `Inspection` cap. Building it stores both steps in `g`. Calling `detect()` reads the current sample and passes that `UInt64` to `meets`, which reads the current threshold.
+
+The separate call to `behave @reject_route()` belongs to `inspect`. We checked this boundary by calling `detect()` directly without installing the routing procedure or either destination. The first call returned false and the second true. Neither counter advanced.
 
 ## Wire production and shadow to one acquisition
 
