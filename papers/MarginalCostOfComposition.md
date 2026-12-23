@@ -7,7 +7,7 @@
 
 ## Abstract
 
-How much new source does an effect system require when operations and enclosing scopes can be extended independently? CoD gives effects lexical identities, selects their interpretations dynamically, and checks the incoming requirements at a call. Under bounded-size definitions, we derive an $O(M+N)$ bound on authored routing code for $M$ operations and $N$ transparent scopes. An additional $K$ independent, bounded interaction rules contribute $O(K)$. A separate derivation using the Store comonad shows when memoizing or recomputing a context-dependent function preserves sampled values. The routing bound counts source obligations, and the Store result concerns value equality. Developer effort and observable effects during evaluation require separate evidence.
+How much new source does an effect system require when operations and enclosing scopes can be extended independently? CoD gives effects lexical identities, selects their interpretations dynamically, and checks the incoming requirements at a call. Under bounded-size definitions, we derive an $O(M+N)$ bound on authored routing code for $M$ operations and $N$ transparent scopes. An additional $K$ independent, bounded interaction rules contribute $O(K)$. Two action policies with identical effect sets demonstrate why the count must include implementation choices. A separate derivation using the Store comonad shows when memoizing or recomputing a context-dependent function preserves sampled values. The routing bound counts source obligations, and the Store result concerns value equality. Developer effort and observable effects during evaluation require separate evidence.
 
 ## The change request
 
@@ -534,6 +534,45 @@ outcomes, test obligations, compiled specializations and dynamic calls have sepa
 
 In the [two report compositions](#composing-retry-and-publication), retry and staging each have one definition. The business selects their order. This deliberate interaction sits outside the once-only transparent-body assumption in the bound. It adds an explicit choice at assembly. A transparent pass through a new symbol also cannot make a previously released owner accessible.
 
+### Can two policies differ when their effects are identical?
+
+The [grid detector](#run-the-same-detector-on-raw-pixels-and-on-a-filtered-image) scores the centre pixel at 6 on the raw frame and 15 after filtering. Only 15 reaches the threshold of 12. Suppose a viewer can keep either reading on screen as new frames arrive. **What must the viewer remember to keep showing the same kind of score?**
+
+The [policy experiment](examples/scoped-inspection/Policies.cod) isolates those two nonnegative readings as `UInt64` values. It first selects a number. A single generic function accepts both readings. The abstract types `Raw` and `Filtered` serve as policy names.
+
+```cod
+func select_score(raw:UInt64, filtered:UInt64) -> UInt64 ∀[P, Score[P]] {
+    return Score::score(raw, filtered)
+}
+```
+
+Calling it with `where [Raw]` supplies the one open type parameter `P`. The [constraint](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#declaration-and-call-clauses) `Score[P]` requires a selected implementation. It consumes no second argument slot. The two implementations return the first or second number. The caller creates no policy object. Updating the readings later leaves the two returned numbers at 6 and 15.
+
+Now select an **action**. The same two receivers, `a` and `b`, read the current scores. We present each under two [nominal caps](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Calls.md#capability-contracts-for-actions) with identical, empty sets of incoming symbols.
+
+```cod
+PreferFirst::action raw1 = a
+PreferFirst::action filtered1 = b
+PreferSecond::action raw2 = a
+PreferSecond::action filtered2 = b
+action first = raw1 <|> filtered1
+action second = raw2 <|> filtered2
+```
+
+The client [selects](https://github.com/e-wrks/cod-lang/blob/v0.7.3/spec/Modules.md#selecting-knowhow-implementations) the operator from `monad` and the implementations from [Preference.cod](examples/scoped-inspection/Preference.cod). `Alternative[PreferFirst]` returns its left operand. `Alternative[PreferSecond]` returns its right operand. These deliberately simple implementations isolate selection. Neither invokes a reader to decide whether to try the other.
+
+| Independent change | Observation | What the change isolates |
+| --- | --- | --- |
+| Raise the readings from 6 and 15 to 7 and 16 after constructing both actions | The saved actions now return 7 and 16. | Each choice keeps a receiver. Its value can change. |
+| Reverse the implementation declarations | The trace stays `6 15 7 16`. | Declaration order does not choose a policy. |
+| Keep both caps and the operator, omit `Alternative` from the client’s selection of `Preference.cod` | Checking rejects the composition. | An operator spelling alone supplies no implementation. |
+| Mix `raw1` and `filtered2` | Checking rejects the composition. | Equal effect sets do not establish a common cap. |
+| Reverse only the operands of the first choice | Both actions follow the filtered reading. | The cap specifies a position. The caller assigns meaning to that position. |
+
+If reversing the readings must be a type error, put the distinction in the [values’ types](../docs/ScopedEffectComposition.md#where-should-a-policy-live). Our branded `new_flag` accepts the raw score followed by the filtered score and rejects the reverse. It still relies on the producer to label each reading correctly.
+
+**What does the next policy cost?** These two choices cost two cap declarations and two implementations of one operation. Neither implementation mentions a tile, retry or publication scope. The experiment exercises selection in isolation. If each of several operations needs a separate rule for each policy, count those rules too. A common policy parameter gives the rules a shared name. It cannot make independently specified behavior additive.
+
 ### What would constitute an advance?
 
 Reduction in hand-written forwarding would be a material engineering result for CoD and a
@@ -811,10 +850,11 @@ The first application study should freeze the detector interface, then give one 
 
 ### Reproduce the CoD observations
 
-We used the [first-stage booter and bundled library at `15a9f90`](https://github.com/e-wrks/cod-seed/tree/15a9f90fd76fe786defb412e57ba613247195e4f) together. With that `cod-booter` on the path, run these commands from the repository root.
+We ran all five entries with both [the first-stage booter and its checked successor at `09ba56f`](https://github.com/e-wrks/cod-seed/tree/09ba56fb4ee7d29d4ca07059ada3fdf681267ade) and the matching bundled library. With either `cod-booter` on the path, run these commands from the repository root.
 
 ```sh
 for entry in papers/examples/scoped-inspection/__main__.cod \
+             papers/examples/scoped-inspection/Policies.cod \
              papers/examples/TileReport.cod papers/examples/CameraReport.cod \
              papers/examples/FocusedGrid.cod
 do
@@ -825,6 +865,7 @@ done
 | Entry | Printed values in order | What the assertions check |
 | --- | --- | --- |
 | [Shadow inspection](examples/scoped-inspection/__main__.cod) | `1 0 1` | A single exposure, the two destinations and restoration after shadow execution |
+| [Score policies](examples/scoped-inspection/Policies.cod) | `6 15 7 16` | Branded inputs, values selected by type and actions selected by cap |
 | [Tile report](examples/TileReport.cod) | `2 4 12 34` | The two publication orders, existing journal prefixes and nested stages |
 | [Camera report](examples/CameraReport.cod) | `23 1723 17 17 0` | Gain restoration, selective publication and exhaustion of exposure credits |
 | [Focused grid](examples/FocusedGrid.cod) | `6 15` | The two scores, the flag location, focus restoration and clamping at the corner |
@@ -833,7 +874,7 @@ The [guide](../docs/ScopedEffectComposition.md#diagnose-an-unexpected-destinatio
 
 ## Conclusion
 
-Transparent scopes can be crossed by a common lookup and restoration rule. Under the stated size assumptions, each operation and each scope then contributes a bounded amount of source. If each operation–scope pair has an independent policy, every one of those choices requires a representation. The detector inherited sequencing through `Inspection extends Ordinary`. Its two threshold checks shared a single exposure. The deployment still had to choose which handler to install and which destination it should read.
+Transparent scopes can be crossed by a common lookup and restoration rule. Under the stated size assumptions, each operation and each scope then contributes a bounded amount of source. If each operation–scope pair has an independent policy, every one of those choices requires a representation. Two caps admitting exactly the same effects selected different implementations of the same operation. The detector inherited sequencing through `Inspection extends Ordinary`. Its two threshold checks shared a single exposure. The deployment still had to choose which handler to install and which destination it should read.
 
 The Store derivation gives a similar criterion for exchanging evaluation schedules. A stable input and a total, observation-free kernel permit equal results under recomputation and reuse. If individual evaluations emit events, the two schedules can produce different histories. Any claim of lower composition cost must specify both what authors supply and which observations an implementation owes its caller.
 

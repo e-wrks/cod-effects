@@ -1,0 +1,62 @@
+# Two nonnegative readings from FocusedGrid.cod, isolated from the image calculation.
+default UInt64
+using symbol "std:io" @print
+using "monad" (<|>)
+using "./Preference.cod" { PreferFirst, PreferSecond, Alternative }
+
+type RawScore =: UInt64
+type FilteredScore =: UInt64
+func new_flag(raw:RawScore, filtered:FilteredScore) -> bool {
+    return raw:UInt64 < 12 && filtered:UInt64 >= 12
+}
+
+type Raw;
+type Filtered;
+knowhow Score[P] {
+    func score(raw:UInt64, filtered:UInt64) -> UInt64
+}
+knowhow Score[Raw] {
+    func score(raw:UInt64, filtered:UInt64) -> UInt64 { return raw }
+}
+knowhow Score[Filtered] {
+    func score(raw:UInt64, filtered:UInt64) -> UInt64 { return filtered }
+}
+func select_score(raw:UInt64, filtered:UInt64) -> UInt64 ∀[P, Score[P]] {
+    return Score::score(raw, filtered)
+}
+
+region Run {}
+data Reading { value:UInt64 }
+const proc Reading.(())() -> UInt64 { return self.value }
+
+proc check() -> void {
+    val before <- 6:RawScore
+    val after <- 15:FilteredScore
+    assert new_flag(before, after)
+
+    own region g:Run <- make region {}
+    ref a = make Reading in g { value <- before:UInt64 }
+    ref b = make Reading in g { value <- after:UInt64 }
+    val raw <- select_score(a.value, b.value) where [Raw]
+    val filtered <- select_score(a.value, b.value) where [Filtered]
+    assert raw == 6 && filtered == 15
+
+    PreferFirst::action raw1 = a
+    PreferFirst::action filtered1 = b
+    PreferSecond::action raw2 = a
+    PreferSecond::action filtered2 = b
+    action first = raw1 <|> filtered1
+    action second = raw2 <|> filtered2
+    assert first() == raw && second() == filtered
+    behave @print(first())
+    behave @print(second())
+
+    # Raising the centre intensity by one raises both scores by one.
+    a.value <- 7
+    b.value <- 16
+    assert raw == 6 && filtered == 15
+    assert first() == 7 && second() == 16
+    behave @print(first())
+    behave @print(second())
+}
+check();

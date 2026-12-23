@@ -1,0 +1,22 @@
+import "monad/Operations.cod" Alternative
+
+export cap PreferFirst;
+export cap PreferSecond;
+
+export knowhow Alternative[PreferFirst] {
+    export proc (<|>)(action x:[-> A] with PreferFirst throwing X in G,
+                      action y:[-> A] with PreferFirst throwing Y in G)
+        -> action[-> A] with PreferFirst throwing X | Y in G
+        ∀[A, X, Y, owner G] {
+        return x
+    }
+}
+
+export knowhow Alternative[PreferSecond] {
+    export proc (<|>)(action x:[-> A] with PreferSecond throwing X in G,
+                      action y:[-> A] with PreferSecond throwing Y in G)
+        -> action[-> A] with PreferSecond throwing X | Y in G
+        ∀[A, X, Y, owner G] {
+        return y
+    }
+}
