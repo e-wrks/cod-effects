@@ -1,7 +1,7 @@
 <a id="extending-an-effect-vocabulary-and-refocusing-a-raster-computation"></a>
 <a id="symbolic-effect-composition-and-comonadic-refocusing-in-cod"></a>
 
-# The Marginal Cost of Composition — Independent Extension and Local Reasoning in CoD
+# The Cost of Composition — When M × N becomes M + N
 
 *Working paper · [Developer guide and runnable examples](../docs/ScopedEffectComposition.md)*
 
@@ -38,8 +38,9 @@ The [three-transformer example](examples/ThreeBusinessTransformers.hs) makes the
 Counting only the three capability classes, the fixed order uses six instance heads and eleven method bindings. All six orders together use nine heads and fifteen bindings. The count depends on the representation. [Modular lifting](https://www.fceia.unr.edu.ar/~mauro/pubs/mmt/mmt.pdf) or a shared forwarding rule can cover multiple cells. Charge such a rule once wherever it applies. Repeated uses of one interface, such as [five journals](examples/ComposedTileReport.md), also do not create five independent interfaces.
 
 <a id="additive-source-extension"></a>
+<a id="when-m--n-becomes-m--n"></a>
 
-## When M × N becomes M + N
+## Why transparent scopes need no pairwise adapters
 
 ### Counting the things authors must supply
 

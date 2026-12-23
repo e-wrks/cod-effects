@@ -141,7 +141,7 @@ The checker can establish that a handler is available. Deciding whether this run
 
 Count a proposal when `record` receives a nonzero route. Count an issued command only on route 1. The original run should now report **one proposal and zero commands**. The two misrouted runs still have one proposal. A detector that calls a driver directly bypasses this audit, so a promise to cover every command must be enforced at the driver boundary.
 
-For a new manual-inspection request, write down the two intended outcomes first. Suppose production opens a work order and shadow records a suggestion. Declare the request once in the shared vocabulary. Install the work-order provider at the production boundary and a recording provider inside the shadow run. Use the same detector in both. Force a request in each run and check for one real order and one suggestion. A gain adjustment that leaves the request and its dependencies alone needs no edit. This is the [independent extension](../papers/MarginalCostOfComposition.md#counting-the-things-authors-must-supply) the paper counts.
+For a new manual-inspection request, write down the two intended outcomes first. Suppose production opens a work order and shadow records a suggestion. Declare the request once in the shared vocabulary. Install the work-order provider at the production boundary and a recording provider inside the shadow run. Use the same detector in both. Force a request in each run and check for one real order and one suggestion. A gain adjustment that leaves the request and its dependencies alone needs no edit. This is the [independent extension](../papers/CostOfComposition.md#counting-the-things-authors-must-supply) the paper counts.
 
 If a replacement handler delegates, pass the next step explicitly. Invoking `behave` again from that handler can re-enter it. `perform` also selects the active handler. Neither operation advances to an earlier wrapper.
 
@@ -367,4 +367,4 @@ done
 | [Camera report](../papers/examples/CameraReport.cod) | `23 1723 17 17 0` | Gain restoration, selective publication and exhaustion of exposure credits |
 | [Focused grid](../papers/examples/FocusedGrid.cod) | `6 15` | The two scores, the flag location, focus restoration and clamping at the corner |
 
-For a cross-language comparison, see the [tile inspector](../papers/examples/ComposedTileReport.md) and [three transformer implementations](../papers/examples/ThreeBusinessTransformers.hs). The [paper](../papers/MarginalCostOfComposition.md#where-the-m--n-obligations-arise) explains which declarations count toward the cost of extending a library.
+For a cross-language comparison, see the [tile inspector](../papers/examples/ComposedTileReport.md) and [three transformer implementations](../papers/examples/ThreeBusinessTransformers.hs). The [paper](../papers/CostOfComposition.md#where-the-m--n-obligations-arise) explains which declarations count toward the cost of extending a library.
