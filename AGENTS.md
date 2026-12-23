@@ -35,3 +35,22 @@ not justify replacing a callable promised for two independent owners.
 When comparing calculi, say what is being rewritten and which observations
 an equivalence preserves. Distinguish constraint reduction, a fallback
 implementation and a decision by an invoked operation to retry.
+
+## Rendering mathematics in papers and documentation
+
+- Aim for readable [GitHub Markdown](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/writing-mathematical-expressions)
+  and a correct PDF from the same source. Use `$...$` for inline math and
+  put each `$$` delimiter on its own line for display math. Leave a blank
+  line before and after the display.
+- Prefer notation both renderers support. For a named function followed by
+  parentheses, `\mathrm{extract}(v,p)` avoids GitHub’s rejection of
+  `\operatorname{extract}(v,p)`. Check the GitHub preview when possible,
+  especially for new macros, multiline equations and formulas in lists.
+  If a workaround changes the meaning or breaks the PDF, preserve the
+  mathematics and report the GitHub limitation.
+- **Correct PDF rendering is required.** When adding or changing mathematics
+  or its layout, generate the PDF from the Markdown and visually inspect the
+  affected pages, including page breaks. Check that every expression is
+  complete and legible, with correct indices, alignment and line breaks.
+  Fix raw TeX, missing glyphs, clipping and overlaps before handoff. A
+  successful build or a clean GitHub preview alone cannot establish this.
